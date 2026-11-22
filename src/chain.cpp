@@ -9,8 +9,13 @@ namespace {
     constexpr double g = 9.807;   
 }
 
-Chain::Chain(double Length, int N, double A[2], double B[2], double M)
+Chain::Chain(double Length, int N, double A[2], double B[2], double M,
+             double gamma, double nu, double p, double q)
 {
+    this->gamma = gamma;
+    this->nu = nu;
+    this->p = p;
+    this->q = q;
     this->N = N;
     this->M = M;
     this->Length = Length;
@@ -80,14 +85,7 @@ void Chain::Update(double dB[2], double dt)
     double axN = (vxN-vxN_old)/dt;
     double ayN = (vyN-vyN_old)/dt;
 
-    if (axN != 0)
-    {
-        std::cout << axN << std::endl; 
-    }
-
-    double gamma=-12;
-    double p = 200.;
-    double q=100;
+    // nu: устойчиво при nu*dt/(h*h) <= 1/2
  
     std::array<std::vector<double>, 4> Cfs;
     for (int i = 0; i<4; i++){
@@ -99,7 +97,7 @@ void Chain::Update(double dB[2], double dt)
         Cfs[2][i]=pow(X.D1[i],2) + pow(Y.D1[i],2);
         Cfs[1][i]=0;
         Cfs[0][i]=-(pow(X.D2[i], 2) + pow(Y.D2[i], 2));
-        Cfs[3][i]=(M/Length)*((pow(Xt.D1[i],2) + pow(Yt.D1[i],2))+(q*q/2)*(pow(X.D1[i], 2) + pow(Y.D1[i],2)-1) + p*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i])) + (gamma/2)*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i]);
+        Cfs[3][i]=(M/Length)*((pow(Xt.D1[i],2) + pow(Yt.D1[i],2))+(q*q/2)*(pow(X.D1[i], 2) + pow(Y.D1[i],2)-1) + p*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i])) + (gamma)*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i]);
     }
 
     double *BC0 = new double[3]{0,1,(M/Length)*g*Y.D1[0]};
@@ -108,15 +106,6 @@ void Chain::Update(double dB[2], double dt)
     std::vector<double> T = solveDE2(N, h, BC0, BCN, Cfs);
     std::vector<double> Tl = GridFunction::Derivative(T, h, 1);
     std::vector<double> Tll = GridFunction::Derivative(T, h, 2);
-
-    double s=0;
-    // for (int i=0; i<N+1; i++)
-    // {
-    //     s+=Cfs[2][i]*Tll[i]+Cfs[1][i]*Tl[i]+Cfs[0][i]*T[i]+Cfs[3][i];
-    // }
-    // std::cout << s/(N+1) << std::endl;
-
-
 
     std::vector<double> Xt2(N+1);
     std::vector<double> Yt2(N+1);
@@ -134,7 +123,20 @@ void Chain::Update(double dB[2], double dt)
     std::vector<double> zeros(N+1, 0.0);
 
     Xt.Integrate(Xt2, zeros, dt);
-    X.Integrate(Xt.F, zeros, dt);
     Yt.Integrate(Yt2, zeros, dt);
+
+    // Вязкость (расщепление): скорость каждого узла подтягивается к среднему скорости соседей.
+    // Концы не трогаем: A закреплена, скорость B задана снаружи.
+    std::vector<double> Xvisc(N+1, 0.0);
+    std::vector<double> Yvisc(N+1, 0.0);
+    for (int i = 1; i < N; i++)
+    {
+        Xvisc[i]=nu*(Xt.F[i+1]-2*Xt.F[i]+Xt.F[i-1])/(h*h);
+        Yvisc[i]=nu*(Yt.F[i+1]-2*Yt.F[i]+Yt.F[i-1])/(h*h);
+    }
+    Xt.Integrate(Xvisc, zeros, dt);
+    Yt.Integrate(Yvisc, zeros, dt);
+
+    X.Integrate(Xt.F, zeros, dt);
     Y.Integrate(Yt.F, zeros, dt);
 }

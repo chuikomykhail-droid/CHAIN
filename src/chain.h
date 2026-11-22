@@ -9,7 +9,10 @@ public:
     // X.F[0], Y.F[0] — точка A, X.F[N], Y.F[N] — точка B.
     GridFunction X, Y;
 
-    Chain(double Length, int N, double A[2], double B[2], double M);
+    // gamma — сопротивление воздуха (<0), nu — вязкость вдоль нити,
+    // p, q — коэффициенты стабилизации Баумгарта.
+    Chain(double Length, int N, double A[2], double B[2], double M,
+          double gamma = -2, double nu = 0.005, double p = 20, double q = 10);
 
     // Шаг по времени dt; dB — сдвиг точки B за этот шаг.
     void Update(double dB[2], double dt);
@@ -21,6 +24,7 @@ private:
     int N;
     double h;
     double M, Length;
+    double gamma, nu, p, q;
 
     /*
     Заполняет X, Y цепной линией длины Length через A и B
