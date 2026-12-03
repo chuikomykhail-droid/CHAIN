@@ -12,6 +12,7 @@ void chainDemo(int N, double Mass, double Length);
 void chainDemo2(int N, double Mass, double Length, double u, double k);
 void chainDemo3(int N, double Mass, double Length, double u, double k);
 void chainDemo4(int N, double Mass, double Length, int mode, double amplitude);
+void chainDemo5(int N, double Mass, double Length, double Bx, double By, double releaseTime);
 
 constexpr double maxFrameDt = 1.0/30;
 
@@ -27,7 +28,8 @@ int main()
 	constexpr int N = 400;
 
     //chainDemo(N, 1.0, 2.0);
-    chainDemo4(N, 1.0, 2.0, 1, 0.3);
+    //chainDemo4(N, 1.0, 2.0, 1, 0.3);
+    chainDemo5(N, 1.0, 2.0, 1.6, 0.0, 1.0);
     //chainDemo2(N, 0.3, 2.0, 0.25, 5*std::numbers::pi);
     //chainDemo3(N, 1.0, 2.0, 0.3, 2*std::numbers::pi);
 
@@ -182,6 +184,47 @@ void chainDemo4(int N, double Mass, double Length, int mode, double amplitude)
                 double dB[2] = {0, 0};
                 chain.Update(dB, sub);
             }
+        }
+
+        win.setCurve(0, chain.X.F, chain.Y.F, 4.0f);
+        win.render();
+    }
+}
+
+void chainDemo5(int N, double Mass, double Length, double Bx, double By, double releaseTime)
+{
+    double A[2] = {0, 0};
+    double B[2] = {Bx, By};
+
+    PlotWindow win("CHACHA 5", -2.2, 2.2, -2.3, 0.4);
+    win.addPoint({A[0], A[1]});
+    win.addPoint({B[0], B[1]});
+
+    Chain chain(Length, N, Mass, {.gamma = -0.05});
+    chain.SetCatenary(A, B);
+
+    double t = 0;
+    bool released = false;
+
+    while (win.processEvents())
+    {
+        double dt = std::min(win.dt(), maxFrameDt);
+        if (dt > 0)
+        {
+            if (!released && t >= releaseTime)
+            {
+                chain.SetFreeEnd(true);
+                released = true;
+            }
+
+            int n = substeps(chain, dt);
+            double sub = dt/n;
+            for (int i = 0; i < n; i++)
+            {
+                double dB[2] = {0, 0};
+                chain.Update(dB, sub);
+            }
+            t += dt;
         }
 
         win.setCurve(0, chain.X.F, chain.Y.F, 4.0f);

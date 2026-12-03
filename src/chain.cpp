@@ -47,6 +47,14 @@ void Chain::SetShape(const std::vector<double>& xs, const std::vector<double>& y
 void Chain::SetFreeEnd(bool free)
 {
     freeEnd = free;
+    endMass = 0;
+    if (!X.F.empty()) SolveTension(0, 0);
+}
+
+void Chain::SetEndMass(double m)
+{
+    freeEnd = true;
+    endMass = std::max(m, 0.0);
     if (!X.F.empty()) SolveTension(0, 0);
 }
 
@@ -154,7 +162,13 @@ void Chain::SolveTension(double axN, double ayN)
 
     double BC0[3] = {0, 1, (M/Length)*g*Y.D1[0]};
     double BCN[3] = {0, 1, (M/Length)*(g*Y.D1[N]+axN*X.D1[N]+ayN*Y.D1[N])-gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N])};
-    if (freeEnd)
+    if (freeEnd && endMass > 0)
+    {
+        BCN[0] = (M/Length)/endMass;
+        BCN[1] = 1;
+        BCN[2] = -gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N]);
+    }
+    else if (freeEnd)
     {
         BCN[0] = 1;
         BCN[1] = 0;
@@ -185,7 +199,7 @@ void Chain::Update(double dB[2], double dt)
 
     std::vector<double> Xt2(N+1);
     std::vector<double> Yt2(N+1);
-    int last = freeEnd ? N : N-1;
+    int last = (freeEnd && endMass == 0) ? N : N-1;
     for (int i =1; i <= last; i++)
     {
         Xt2[i]= (Length/M)*(T[i]*X.D2[i]+Tl[i]*X.D1[i] + gamma*Xt.F[i]);
@@ -198,6 +212,11 @@ void Chain::Update(double dB[2], double dt)
     {
         Xt2[N]=axN;
         Yt2[N]=ayN;
+    }
+    else if (endMass > 0)
+    {
+        Xt2[N]=-T[N]*X.D1[N]/endMass;
+        Yt2[N]=-T[N]*Y.D1[N]/endMass-g;
     }
 
     std::vector<double> zeros(N+1, 0.0);

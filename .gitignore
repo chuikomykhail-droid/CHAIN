@@ -2,4 +2,4 @@ build/
 out/
 .vs/
 *.user
-build-check
+build-check/

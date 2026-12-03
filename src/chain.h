@@ -34,6 +34,7 @@ public:
     void SetShape(const std::vector<double>& xs, const std::vector<double>& ys);
 
     void SetFreeEnd(bool free);
+    void SetEndMass(double m);
 
     // Шаг по времени dt; dB — сдвиг точки B за этот шаг.
     void Update(double dB[2], double dt);
@@ -57,6 +58,7 @@ private:
     double gamma, nu, p, q;
     double Tmax = 0;   // max|T| по нити на последнем шаге
     bool freeEnd = false;
+    double endMass = 0;
 
     void SolveTension(double axN, double ayN);
 };
