@@ -46,7 +46,8 @@ void chainDemo(int N, double Mass, double Length)
     int Bp = win.addPoint({B[0], B[1]}, true);
     Point prevB = win.point(Bp);
 
-    Chain chain(Length, N, A, B, Mass, -3.4);
+    Chain chain(Length, N, Mass, {.gamma = -3.4});
+    chain.SetCatenary(A, B);
 
     double v0[2]={0,0};
     double v[2]={0,0};
@@ -96,7 +97,8 @@ void chainDemo2(int N, double Mass, double Length, double u, double k)
     win.addPoint({A[0], A[1]});
     int Bp = win.addPoint({B[0], B[1]});
 
-    Chain chain(Length, N, A, B, Mass, -3.0);
+    Chain chain(Length, N, Mass, {.gamma = -3.0});
+    chain.SetCatenary(A, B);
 
     double t = 0;
 
@@ -131,7 +133,8 @@ void chainDemo3(int N, double Mass, double Length, double u, double k)
     win.addPoint({A[0], A[1]});
     int Bp = win.addPoint({B[0], B[1]});
 
-    Chain chain(Length, N, A, B, Mass);
+    Chain chain(Length, N, Mass);
+    chain.SetCatenary(A, B);
 
     double t = 0;
 
@@ -163,7 +166,9 @@ void chainDemo4(int N, double Mass, double Length, int mode, double amplitude)
     PlotWindow win("CHACHA 4", -2.0, 2.0, -2.2, 0.2);
     win.addPoint({A[0], A[1]});
 
-    Chain chain(Length, N, A, Mass, mode, amplitude, -0.05);
+    Chain chain(Length, N, Mass, {.gamma = -0.05});
+    chain.SetHangingMode(A, mode, amplitude);
+    chain.SetFreeEnd(true);
 
     while (win.processEvents())
     {

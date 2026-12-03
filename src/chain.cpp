@@ -3,34 +3,20 @@
 #include <cmath>
 #include <array>
 #include <limits>
+#include <stdexcept>
 #include "DE2solver.h"
 #include <iostream>>
 
 namespace {
-    constexpr double g = 9.807;   
+    constexpr double g = 9.807;
 }
 
-Chain::Chain(double Length, int N, double A[2], double B[2], double M,
-             double gamma, double nu, double p, double q)
+Chain::Chain(double Length, int N, double M, ChainParams params)
 {
-    SetParameters(Length, N, M, gamma, nu, p, q);
-    CalculateCatenary(Length, A, B);
-}
-
-Chain::Chain(double Length, int N, double A[2], double M, int mode, double amplitude,
-             double gamma, double nu, double p, double q)
-{
-    SetParameters(Length, N, M, gamma, nu, p, q);
-    freeEnd = true;
-    CalculateHanging(A, mode, amplitude);
-}
-
-void Chain::SetParameters(double Length, int N, double M, double gamma, double nu, double p, double q)
-{
-    this->gamma = gamma;
-    this->nu = nu;
-    this->p = p;
-    this->q = q;
+    this->gamma = params.gamma;
+    this->nu = params.nu;
+    this->p = params.p;
+    this->q = params.q;
     this->N = N;
     this->M = M;
     this->Length = Length;
@@ -45,16 +31,37 @@ void Chain::SetParameters(double Length, int N, double M, double gamma, double n
     Yt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
 }
 
-void Chain::CalculateHanging(double A[2], int mode, double amplitude)
+void Chain::SetShape(const std::vector<double>& xs, const std::vector<double>& ys)
+{
+    if ((int)xs.size() != N+1 || (int)ys.size() != N+1)
+        throw std::invalid_argument("Chain::SetShape: xs and ys must have N+1 points");
+
+    X = GridFunction(L, xs, N, 2);
+    Y = GridFunction(L, ys, N, 2);
+    Xt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
+    Yt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
+
+    SolveTension(0, 0);
+}
+
+void Chain::SetFreeEnd(bool free)
+{
+    freeEnd = free;
+    if (!X.F.empty()) SolveTension(0, 0);
+}
+
+void Chain::SetHangingMode(const double A[2], int mode, double amplitude)
 {
     constexpr double j0[] = {2.404825557695773, 5.520078110286311, 8.653727912911013,
                              11.79153443901428, 14.93091770848779};
     double k = j0[std::clamp(mode, 1, 5) - 1] / std::sqrt(Length);
 
-    auto shape = [&](double l) {
+    auto shape = [&](double l) 
+    {
         return amplitude * std::cyl_bessel_j(0.0, k * std::sqrt(std::max(Length - l, 0.0)));
     };
-    auto slope = [&](double l) {
+    auto slope = [&](double l)
+    {
         double z = std::max(Length - l, 0.0);
         if (k * std::sqrt(z) < 1e-12) return amplitude * k * k / 4;
         return amplitude * k * std::cyl_bessel_j(1.0, k * std::sqrt(z)) / (2 * std::sqrt(z));
@@ -76,13 +83,10 @@ void Chain::CalculateHanging(double A[2], int mode, double amplitude)
         ys[i+1] = ys[i] + dy;
     }
 
-    X = GridFunction(L, xs, N, 2);
-    Y = GridFunction(L, ys, N, 2);
-
-    Tmax = (M/Length)*g*Length;
+    SetShape(xs, ys);
 }
 
-void Chain::CalculateCatenary(double Length, double A[2], double B[2])
+void Chain::SetCatenary(const double A[2], const double B[2])
 {
     bool swapped = B[0] < A[0];
     double x1 = swapped ? B[0] : A[0], y1 = swapped ? B[1] : A[1];
@@ -90,10 +94,10 @@ void Chain::CalculateCatenary(double Length, double A[2], double B[2])
 
     double dx = x2 - x1, dy = y2 - y1;
 
-    double r = std::sqrt(Length*Length - dy*dy) / dx;  
+    double r = std::sqrt(Length*Length - dy*dy) / dx;
     double lo = 0, hi = 1;
     while (std::sinh(hi) / hi < r) hi *= 2;
-    for (int it = 0; it < 200; it++)                   
+    for (int it = 0; it < 200; it++)
     {
         double mid = 0.5 * (lo + hi);
         if (std::sinh(mid) / mid < r) lo = mid; else hi = mid;
@@ -104,7 +108,7 @@ void Chain::CalculateCatenary(double Length, double A[2], double B[2])
     double x0 = 0.5 * (x1 + x2) - a * std::atanh(dy / Length);
     double c  = y1 - a * std::cosh((x1 - x0) / a);
 
-    double s1 = a * std::sinh((x1 - x0) / a);           
+    double s1 = a * std::sinh((x1 - x0) / a);
 
     std::vector<double> xs(N+1), ys(N+1);
     for (int i = 0; i <= N; i++)
@@ -120,12 +124,7 @@ void Chain::CalculateCatenary(double Length, double A[2], double B[2])
         std::reverse(ys.begin(), ys.end());
     }
 
-    X = GridFunction(L, xs, N, 2);
-    Y = GridFunction(L, ys, N, 2);
-
-    // Натяжение цепной линии T = rho*g*sqrt(a^2 + s^2), максимум — на одном из концов.
-    double s2 = s1 + Length;
-    Tmax = (M/Length)*g*std::sqrt(a*a + std::max(s1*s1, s2*s2));
+    SetShape(xs, ys);
 }
 
 double Chain::StableDt(double cfl) const
@@ -136,21 +135,12 @@ double Chain::StableDt(double cfl) const
     return dt;
 }
 
-void Chain::Update(double dB[2], double dt)
+void Chain::SolveTension(double axN, double ayN)
 {
-    double vxN_old=Xt.F[N];
-    double vyN_old=Yt.F[N];
-
-    double vxN=dB[0]/dt;
-    double vyN=dB[1]/dt;
- 
-    double axN = (vxN-vxN_old)/dt;
-    double ayN = (vyN-vyN_old)/dt;
-
-    // nu: устойчиво при nu*dt/(h*h) <= 1/2
- 
     std::array<std::vector<double>, 4> Cfs;
-    for (int i = 0; i<4; i++){
+
+    for (int i = 0; i<4; i++)
+    {
         Cfs[i].resize(N+1);
     }
 
@@ -171,9 +161,26 @@ void Chain::Update(double dB[2], double dt)
         BCN[2] = 0;
     }
 
-    std::vector<double> T = solveDE2(N, h, BC0, BCN, Cfs);
+    T = solveDE2(N, h, BC0, BCN, Cfs);
     Tmax = 0;
+
     for (double Ti : T) Tmax = std::max(Tmax, std::abs(Ti));
+}
+
+void Chain::Update(double dB[2], double dt)
+{
+    double vxN_old=Xt.F[N];
+    double vyN_old=Yt.F[N];
+
+    double vxN=dB[0]/dt;
+    double vyN=dB[1]/dt;
+
+    double axN = (vxN-vxN_old)/dt;
+    double ayN = (vyN-vyN_old)/dt;
+
+    // stable for nu*dt/(h*h) <= 1/2
+
+    SolveTension(axN, ayN);
     std::vector<double> Tl = GridFunction::Derivative(T, h, 1);
 
     std::vector<double> Xt2(N+1);
@@ -195,7 +202,6 @@ void Chain::Update(double dB[2], double dt)
 
     std::vector<double> zeros(N+1, 0.0);
 
-    // Производные скоростей пересчитаем один раз, после вязкости.
     Xt.Integrate(Xt2, zeros, dt, false);
     Yt.Integrate(Yt2, zeros, dt, false);
 
