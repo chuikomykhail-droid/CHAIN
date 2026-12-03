@@ -13,6 +13,20 @@ namespace {
 Chain::Chain(double Length, int N, double A[2], double B[2], double M,
              double gamma, double nu, double p, double q)
 {
+    SetParameters(Length, N, M, gamma, nu, p, q);
+    CalculateCatenary(Length, A, B);
+}
+
+Chain::Chain(double Length, int N, double A[2], double M, int mode, double amplitude,
+             double gamma, double nu, double p, double q)
+{
+    SetParameters(Length, N, M, gamma, nu, p, q);
+    freeEnd = true;
+    CalculateHanging(A, mode, amplitude);
+}
+
+void Chain::SetParameters(double Length, int N, double M, double gamma, double nu, double p, double q)
+{
     this->gamma = gamma;
     this->nu = nu;
     this->p = p;
@@ -29,8 +43,43 @@ Chain::Chain(double Length, int N, double A[2], double B[2], double M,
 
     Xt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
     Yt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
+}
 
-    CalculateCatenary(Length, A, B);
+void Chain::CalculateHanging(double A[2], int mode, double amplitude)
+{
+    constexpr double j0[] = {2.404825557695773, 5.520078110286311, 8.653727912911013,
+                             11.79153443901428, 14.93091770848779};
+    double k = j0[std::clamp(mode, 1, 5) - 1] / std::sqrt(Length);
+
+    auto shape = [&](double l) {
+        return amplitude * std::cyl_bessel_j(0.0, k * std::sqrt(std::max(Length - l, 0.0)));
+    };
+    auto slope = [&](double l) {
+        double z = std::max(Length - l, 0.0);
+        if (k * std::sqrt(z) < 1e-12) return amplitude * k * k / 4;
+        return amplitude * k * std::cyl_bessel_j(1.0, k * std::sqrt(z)) / (2 * std::sqrt(z));
+    };
+
+    constexpr int K = 64;
+    std::vector<double> xs(N+1), ys(N+1);
+    xs[0] = A[0];
+    ys[0] = A[1];
+    for (int i = 0; i < N; i++)
+    {
+        double dy = 0;
+        for (int j = 0; j < K; j++)
+        {
+            double s = slope(L[i] + (j + 0.5) * h / K);
+            dy -= std::sqrt(std::max(1 - s*s, 0.0)) * h / K;
+        }
+        xs[i+1] = A[0] + shape(L[i+1]);
+        ys[i+1] = ys[i] + dy;
+    }
+
+    X = GridFunction(L, xs, N, 2);
+    Y = GridFunction(L, ys, N, 2);
+
+    Tmax = (M/Length)*g*Length;
 }
 
 void Chain::CalculateCatenary(double Length, double A[2], double B[2])
@@ -115,6 +164,12 @@ void Chain::Update(double dB[2], double dt)
 
     double BC0[3] = {0, 1, (M/Length)*g*Y.D1[0]};
     double BCN[3] = {0, 1, (M/Length)*(g*Y.D1[N]+axN*X.D1[N]+ayN*Y.D1[N])-gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N])};
+    if (freeEnd)
+    {
+        BCN[0] = 1;
+        BCN[1] = 0;
+        BCN[2] = 0;
+    }
 
     std::vector<double> T = solveDE2(N, h, BC0, BCN, Cfs);
     Tmax = 0;
@@ -123,7 +178,8 @@ void Chain::Update(double dB[2], double dt)
 
     std::vector<double> Xt2(N+1);
     std::vector<double> Yt2(N+1);
-    for (int i =1; i < N; i++)
+    int last = freeEnd ? N : N-1;
+    for (int i =1; i <= last; i++)
     {
         Xt2[i]= (Length/M)*(T[i]*X.D2[i]+Tl[i]*X.D1[i] + gamma*Xt.F[i]);
         Yt2[i]=(Length/M)*(T[i]*Y.D2[i]+Tl[i]*Y.D1[i]+gamma*Yt.F[i])-g;
@@ -131,8 +187,11 @@ void Chain::Update(double dB[2], double dt)
 
     Xt2[0]=0;
     Yt2[0]=0;
-    Xt2[N]=axN;
-    Yt2[N]=ayN;
+    if (!freeEnd)
+    {
+        Xt2[N]=axN;
+        Yt2[N]=ayN;
+    }
 
     std::vector<double> zeros(N+1, 0.0);
 

@@ -11,6 +11,7 @@
 void chainDemo(int N, double Mass, double Length);
 void chainDemo2(int N, double Mass, double Length, double u, double k);
 void chainDemo3(int N, double Mass, double Length, double u, double k);
+void chainDemo4(int N, double Mass, double Length, int mode, double amplitude);
 
 constexpr double maxFrameDt = 1.0/30;
 
@@ -25,7 +26,8 @@ int main()
 {
 	constexpr int N = 400;
 
-    chainDemo(N, 1.0, 2.0);
+    //chainDemo(N, 1.0, 2.0);
+    chainDemo4(N, 1.0, 2.0, 1, 0.3);
     //chainDemo2(N, 0.3, 2.0, 0.25, 5*std::numbers::pi);
     //chainDemo3(N, 1.0, 2.0, 0.3, 2*std::numbers::pi);
 
@@ -147,6 +149,34 @@ void chainDemo3(int N, double Mass, double Length, double u, double k)
                 t += sub;
             }
             win.setPoint(Bp, {u*std::cos(k*t), 1});
+        }
+
+        win.setCurve(0, chain.X.F, chain.Y.F, 4.0f);
+        win.render();
+    }
+}
+
+void chainDemo4(int N, double Mass, double Length, int mode, double amplitude)
+{
+    double A[2] = {0, 0};
+
+    PlotWindow win("CHACHA 4", -2.0, 2.0, -2.2, 0.2);
+    win.addPoint({A[0], A[1]});
+
+    Chain chain(Length, N, A, Mass, mode, amplitude, -0.05);
+
+    while (win.processEvents())
+    {
+        double dt = std::min(win.dt(), maxFrameDt);
+        if (dt > 0)
+        {
+            int n = substeps(chain, dt);
+            double sub = dt/n;
+            for (int i = 0; i < n; i++)
+            {
+                double dB[2] = {0, 0};
+                chain.Update(dB, sub);
+            }
         }
 
         win.setCurve(0, chain.X.F, chain.Y.F, 4.0f);

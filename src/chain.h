@@ -14,6 +14,9 @@ public:
     Chain(double Length, int N, double A[2], double B[2], double M,
           double gamma = -2, double nu = 0.005, double p = 20, double q = 10);
 
+    Chain(double Length, int N, double A[2], double M, int mode, double amplitude,
+          double gamma = -2, double nu = 0.005, double p = 20, double q = 10);
+
     // Шаг по времени dt; dB — сдвиг точки B за этот шаг.
     void Update(double dB[2], double dt);
 
@@ -32,6 +35,10 @@ private:
     double M, Length;
     double gamma, nu, p, q;
     double Tmax = 0;   // max|T| по нити на последнем шаге
+    bool freeEnd = false;
+
+    void SetParameters(double Length, int N, double M, double gamma, double nu, double p, double q);
+    void CalculateHanging(double A[2], int mode, double amplitude);
 
     /*
     Заполняет X, Y цепной линией длины Length через A и B
