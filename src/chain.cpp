@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <limits>
 #include "DE2solver.h"
 #include <iostream>>
 
@@ -72,6 +73,18 @@ void Chain::CalculateCatenary(double Length, double A[2], double B[2])
 
     X = GridFunction(L, xs, N, 2);
     Y = GridFunction(L, ys, N, 2);
+
+    // Натяжение цепной линии T = rho*g*sqrt(a^2 + s^2), максимум — на одном из концов.
+    double s2 = s1 + Length;
+    Tmax = (M/Length)*g*std::sqrt(a*a + std::max(s1*s1, s2*s2));
+}
+
+double Chain::StableDt(double cfl) const
+{
+    double dt = std::numeric_limits<double>::infinity();
+    if (Tmax > 0) dt = cfl*h/std::sqrt(Tmax/(M/Length));
+    if (nu > 0)   dt = std::min(dt, cfl*h*h/(2*nu));
+    return dt;
 }
 
 void Chain::Update(double dB[2], double dt)
@@ -104,6 +117,8 @@ void Chain::Update(double dB[2], double dt)
     double BCN[3] = {0, 1, (M/Length)*(g*Y.D1[N]+axN*X.D1[N]+ayN*Y.D1[N])-gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N])};
 
     std::vector<double> T = solveDE2(N, h, BC0, BCN, Cfs);
+    Tmax = 0;
+    for (double Ti : T) Tmax = std::max(Tmax, std::abs(Ti));
     std::vector<double> Tl = GridFunction::Derivative(T, h, 1);
 
     std::vector<double> Xt2(N+1);

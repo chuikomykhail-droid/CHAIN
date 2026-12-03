@@ -17,6 +17,12 @@ public:
     // Шаг по времени dt; dB — сдвиг точки B за этот шаг.
     void Update(double dB[2], double dt);
 
+    // Наибольший устойчивый шаг по времени для явной схемы (с запасом cfl < 1):
+    //   волны:    c*dt/h <= cfl,  c = sqrt(max|T| / rho) — скорость поперечных волн;
+    //   вязкость: nu*dt/h^2 <= cfl/2.
+    // max|T| берётся с последнего шага (до первого шага — из цепной линии).
+    double StableDt(double cfl = 0.5) const;
+
 private:
     std::vector<double> L;
     GridFunction Xt, Yt;
@@ -25,6 +31,7 @@ private:
     double h;
     double M, Length;
     double gamma, nu, p, q;
+    double Tmax = 0;   // max|T| по нити на последнем шаге
 
     /*
     Заполняет X, Y цепной линией длины Length через A и B

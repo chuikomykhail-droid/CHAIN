@@ -12,6 +12,15 @@ void chainDemo(int N, double Mass, double Length);
 void chainDemo2(int N, double Mass, double Length, double u, double k);
 void chainDemo3(int N, double Mass, double Length, double u, double k);
 
+constexpr double maxFrameDt = 1.0/30;
+
+int substeps(const Chain& chain, double frameDt, int minSub = 32, int maxSub = 2000)
+{
+    double n = std::ceil(frameDt / chain.StableDt());
+    if (!(n < maxSub)) return maxSub;   // в т.ч. NaN
+    return std::max(minSub, (int)n);
+}
+
 int main() 
 {
 	constexpr int N = 400;
@@ -25,7 +34,6 @@ int main()
 
 void chainDemo(int N, double Mass, double Length)
 {
-    constexpr int subframes = 32;
     constexpr double K=50; // sqrt(K)
 
     double A[2] = {0, 0};
@@ -45,23 +53,23 @@ void chainDemo(int N, double Mass, double Length)
 
     while (win.processEvents()) 
     {
-        double dt = win.dt();
-        if (dt > 0) 
-        {                                  
+        double dt = std::min(win.dt(), maxFrameDt);
+        if (dt > 0)
+        {
             Point b = win.point(Bp);
-    
-            for (int i = 1; i<subframes+1; i++)
+            int n = substeps(chain, dt);
+            double sub = dt/n;
+
+            for (int i = 1; i<n+1; i++)
             {
-                double ddt=i*dt/subframes;
+                double ddt=i*sub;
                 v[0]=exp(-K*ddt)*(v0[0]-K*(v0[0]+K*(actualB0[0]-b.x))*ddt);
                 v[1]=exp(-K*ddt)*(v0[1]-K*(v0[1]+K*(actualB0[1]-b.y))*ddt);
-                actualB[0] += v[0]*dt/subframes;
-                actualB[1] += v[1]*dt/subframes;
 
-                double dB[2] = {v[0]*ddt/i, v[1]*ddt/i};
-                chain.Update(dB, std::min(dt/subframes, 1.0/30));
-
-               
+                double dB[2] = {v[0]*sub, v[1]*sub};
+                actualB[0] += dB[0];
+                actualB[1] += dB[1];
+                chain.Update(dB, sub);
             }
 
             v0[0]=v[0];
@@ -75,11 +83,9 @@ void chainDemo(int N, double Mass, double Length)
     }
 }
 
-// B движется по закону Bx = 1, By = u*cos(k*t)
+// Bx = 1, By = u*cos(k*t)
 void chainDemo2(int N, double Mass, double Length, double u, double k)
 {
-    constexpr int subframes = 32;
-
     double x0=1.6;
     double A[2] = {0, 0};
     double B[2] = {x0, u};
@@ -94,11 +100,12 @@ void chainDemo2(int N, double Mass, double Length, double u, double k)
 
     while (win.processEvents())
     {
-        double dt = std::min(win.dt(), 1.0/30);
+        double dt = std::min(win.dt(), maxFrameDt);
         if (dt > 0)
         {
-            double sub = dt/subframes;
-            for (int i = 0; i < subframes; i++)
+            int n = substeps(chain, dt);
+            double sub = dt/n;
+            for (int i = 0; i < n; i++)
             {
                 double dB[2] = {0, u*(std::cos(k*(t+sub)) - std::cos(k*t))};
                 chain.Update(dB, sub);
@@ -112,12 +119,9 @@ void chainDemo2(int N, double Mass, double Length, double u, double k)
     }
 }
 
-// B движется по закону Bx = u*cos(k*t), By = 1
-// (в начальный момент Bx = u, нужно u != 0 для цепной линии)
+// Bx = u*cos(k*t), By = 1
 void chainDemo3(int N, double Mass, double Length, double u, double k)
 {
-    constexpr int subframes = 32;
-
     double A[2] = {0, 0};
     double B[2] = {u, 1};
 
@@ -131,11 +135,12 @@ void chainDemo3(int N, double Mass, double Length, double u, double k)
 
     while (win.processEvents())
     {
-        double dt = std::min(win.dt(), 1.0/30);
+        double dt = std::min(win.dt(), maxFrameDt);
         if (dt > 0)
         {
-            double sub = dt/subframes;
-            for (int i = 0; i < subframes; i++)
+            int n = substeps(chain, dt);
+            double sub = dt/n;
+            for (int i = 0; i < n; i++)
             {
                 double dB[2] = {u*(std::cos(k*(t+sub)) - std::cos(k*t)), 0};
                 chain.Update(dB, sub);
