@@ -46,6 +46,8 @@ public:
     double StableDt(double cfl = 0.5) const;
 
     const std::vector<double>& Tension() const { return T; }
+    const GridFunction& Vx() const { return Xt; }
+    const GridFunction& Vy() const { return Yt; }
 
 private:
     std::vector<double> L;

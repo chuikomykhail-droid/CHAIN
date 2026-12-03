@@ -1,0 +1,280 @@
+#include "chain.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr double g = 9.807;
+
+const char* kUsage = R"(chain_bench — headless runs of the chain model, CSV output
+
+usage: chain_bench <scenario> [--key value ...]
+
+scenarios:
+  static    catenary between A=(0,0) and B=(bx,by), B held fixed
+  mode      vertical chain hanging from A=(0,0), initial shape = Bessel mode,
+            free end (or end mass if --endmass > 0)
+  release   catenary between A and B, end B released at t = --release
+  perf      steps per second for a list of N (--Ns), static scenario
+
+options (defaults in brackets):
+  --N 200          grid intervals          --length 2      chain length, m
+  --mass 1         chain mass, kg          --duration 10   simulated time, s
+  --gamma 0        air drag (<0)           --nu 0          viscosity along the chain
+  --p 20 --q 10    Baumgarte coefficients
+  --dt 0           fixed time step; 0 = StableDt(cfl) at t=0
+  --cfl 0.25       safety factor for StableDt
+  --adaptive 0     1 = recompute StableDt(cfl) every step (default 1 for release)
+  --mode 1         Bessel mode number (mode)
+  --amp 1e-3       tip displacement of the initial mode, m (mode)
+  --endmass 0      point mass at the free end, kg (mode, release)
+  --bx 1.2 --by 0.5  position of B (static, release)
+  --release 1      release time, s (release)
+  --outdt 1e-3     output sampling interval, s
+  --out FILE       CSV time series (default: stdout)
+  --profile FILE   CSV of the final state along the chain: l,x,y,vx,vy,T
+  --Ns 100,200,400,800,1600,3200   grid sizes (perf)
+  --steps 2000     steps per grid size (perf)
+)";
+
+struct Options
+{
+    std::string scenario;
+    std::map<std::string, std::string> kv;
+
+    double num(const std::string& key, double def) const
+    {
+        auto it = kv.find(key);
+        return it == kv.end() ? def : std::atof(it->second.c_str());
+    }
+    std::string str(const std::string& key, const std::string& def) const
+    {
+        auto it = kv.find(key);
+        return it == kv.end() ? def : it->second;
+    }
+    bool has(const std::string& key) const { return kv.count(key) > 0; }
+};
+
+bool parse(int argc, char** argv, Options& o)
+{
+    if (argc < 2) return false;
+    o.scenario = argv[1];
+    if (o.scenario == "-h" || o.scenario == "--help") return false;
+    for (int i = 2; i < argc; i++)
+    {
+        std::string k = argv[i];
+        if (k.rfind("--", 0) != 0 || i + 1 >= argc)
+        {
+            std::fprintf(stderr, "bad argument: %s\n", k.c_str());
+            return false;
+        }
+        o.kv[k.substr(2)] = argv[++i];
+    }
+    return true;
+}
+
+struct Metrics
+{
+    double tipX, tipY, tipVx, tipVy;
+    double Tmax, Tmin, TA;
+    double constraintErr;
+    double kinetic, potential;
+};
+
+Metrics measure(const Chain& c, double rho, double h, double endMass)
+{
+    const auto& x = c.X.F;
+    const auto& y = c.Y.F;
+    const auto& vx = c.Vx().F;
+    const auto& vy = c.Vy().F;
+    const auto& T = c.Tension();
+    int N = (int)x.size() - 1;
+
+    Metrics m{};
+    m.tipX = x[N];
+    m.tipY = y[N];
+    m.tipVx = vx[N];
+    m.tipVy = vy[N];
+    m.Tmax = *std::max_element(T.begin(), T.end());
+    m.Tmin = *std::min_element(T.begin(), T.end());
+    m.TA = T[0];
+
+    for (int i = 0; i <= N; i++)
+    {
+        double e = std::abs(std::hypot(c.X.D1[i], c.Y.D1[i]) - 1);
+        m.constraintErr = std::max(m.constraintErr, e);
+        double w = (i == 0 || i == N) ? 0.5 : 1.0;
+        m.kinetic += w * rho * h * 0.5 * (vx[i] * vx[i] + vy[i] * vy[i]);
+        m.potential += w * rho * h * g * y[i];
+    }
+    m.kinetic += endMass * 0.5 * (vx[N] * vx[N] + vy[N] * vy[N]);
+    m.potential += endMass * g * y[N];
+    return m;
+}
+
+void writeRow(FILE* f, double t, const Metrics& m)
+{
+    std::fprintf(f, "%.9g,%.12g,%.12g,%.9g,%.9g,%.9g,%.9g,%.9g,%.6e,%.12g,%.12g,%.12g\n",
+                 t, m.tipX, m.tipY, m.tipVx, m.tipVy, m.Tmax, m.Tmin, m.TA,
+                 m.constraintErr, m.kinetic, m.potential, m.kinetic + m.potential);
+}
+
+void writeProfile(const std::string& path, const Chain& c, double h)
+{
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) { std::fprintf(stderr, "cannot open %s\n", path.c_str()); return; }
+    std::fprintf(f, "l,x,y,vx,vy,T\n");
+    for (size_t i = 0; i < c.X.F.size(); i++)
+        std::fprintf(f, "%.12g,%.15g,%.15g,%.12g,%.12g,%.12g\n", i * h, c.X.F[i], c.Y.F[i],
+                     c.Vx().F[i], c.Vy().F[i], c.Tension()[i]);
+    std::fclose(f);
+}
+
+int runPerf(const Options& o)
+{
+    std::vector<int> Ns;
+    std::stringstream ss(o.str("Ns", "100,200,400,800,1600,3200"));
+    for (std::string tok; std::getline(ss, tok, ',');) Ns.push_back(std::atoi(tok.c_str()));
+    int steps = (int)o.num("steps", 2000);
+    double length = o.num("length", 2), mass = o.num("mass", 1);
+    double A[2] = {0, 0}, B[2] = {o.num("bx", 1.2), o.num("by", 0.5)};
+
+    std::printf("N,steps,seconds,steps_per_s,us_per_step,ns_per_node\n");
+    for (int N : Ns)
+    {
+        Chain c(length, N, mass, {.gamma = o.num("gamma", 0), .nu = o.num("nu", 0),
+                                  .p = o.num("p", 20), .q = o.num("q", 10)});
+        c.SetCatenary(A, B);
+        double dt = c.StableDt(o.num("cfl", 0.25));
+        double dB[2] = {0, 0};
+        for (int s = 0; s < steps / 10; s++) c.Update(dB, dt);
+        auto t0 = std::chrono::steady_clock::now();
+        for (int s = 0; s < steps; s++) c.Update(dB, dt);
+        double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("%d,%d,%.6f,%.1f,%.3f,%.2f\n", N, steps, sec, steps / sec, 1e6 * sec / steps,
+                    1e9 * sec / steps / (N + 1));
+    }
+    return 0;
+}
+
+}
+
+int main(int argc, char** argv)
+{
+    Options o;
+    if (!parse(argc, argv, o))
+    {
+        std::fputs(kUsage, stderr);
+        return 1;
+    }
+    if (o.scenario == "perf") return runPerf(o);
+    if (o.scenario != "static" && o.scenario != "mode" && o.scenario != "release")
+    {
+        std::fprintf(stderr, "unknown scenario: %s\n\n%s", o.scenario.c_str(), kUsage);
+        return 1;
+    }
+
+    int N = (int)o.num("N", 200);
+    double length = o.num("length", 2), mass = o.num("mass", 1);
+    double rho = mass / length, h = length / N;
+    double endMass = o.num("endmass", 0);
+    double duration = o.num("duration", 10), cfl = o.num("cfl", 0.25);
+    double outDt = o.num("outdt", 1e-3), release = o.num("release", 1);
+    bool adaptive = o.num("adaptive", o.scenario == "release" ? 1 : 0) != 0;
+
+    ChainParams prm{.gamma = o.num("gamma", 0), .nu = o.num("nu", 0),
+                    .p = o.num("p", 20), .q = o.num("q", 10)};
+    Chain c(length, N, mass, prm);
+
+    double A[2] = {0, 0}, B[2] = {o.num("bx", 1.2), o.num("by", 0.5)};
+    if (o.scenario == "mode")
+    {
+        c.SetHangingMode(A, (int)o.num("mode", 1), o.num("amp", 1e-3));
+        if (endMass > 0) c.SetEndMass(endMass); else c.SetFreeEnd(true);
+    }
+    else
+    {
+        c.SetCatenary(A, B);
+    }
+    double massInEnergy = (o.scenario == "mode") ? endMass : 0;
+
+    double fixedDt = o.num("dt", 0);
+    if (fixedDt <= 0) fixedDt = c.StableDt(cfl);
+
+    FILE* out = stdout;
+    std::string outPath = o.str("out", "");
+    if (!outPath.empty())
+    {
+        out = std::fopen(outPath.c_str(), "w");
+        if (!out) { std::fprintf(stderr, "cannot open %s\n", outPath.c_str()); return 1; }
+    }
+
+    std::fprintf(out, "# scenario=%s N=%d length=%g mass=%g gamma=%g nu=%g p=%g q=%g cfl=%g dt=%.6e adaptive=%d",
+                 o.scenario.c_str(), N, length, mass, prm.gamma, prm.nu, prm.p, prm.q, cfl, fixedDt, (int)adaptive);
+    if (o.scenario == "mode") std::fprintf(out, " mode=%d amp=%g endmass=%g", (int)o.num("mode", 1), o.num("amp", 1e-3), endMass);
+    else std::fprintf(out, " bx=%g by=%g", B[0], B[1]);
+    if (o.scenario == "release") std::fprintf(out, " release=%g endmass=%g", release, endMass);
+    std::fprintf(out, "\n");
+    std::fprintf(out, "t,tip_x,tip_y,tip_vx,tip_vy,T_max,T_min,T_A,constraint_err,kinetic,potential,energy\n");
+
+    Metrics m0 = measure(c, rho, h, massInEnergy);
+    writeRow(out, 0, m0);
+    double E0 = m0.kinetic + m0.potential, maxDE = 0, maxCerr = m0.constraintErr;
+
+    double t = 0, nextOut = outDt;
+    long steps = 0;
+    bool released = false, blown = false;
+    auto wall0 = std::chrono::steady_clock::now();
+
+    while (t < duration - 1e-12)
+    {
+        if (o.scenario == "release" && !released && t >= release)
+        {
+            if (endMass > 0) c.SetEndMass(endMass); else c.SetFreeEnd(true);
+            released = true;
+            massInEnergy = endMass;
+        }
+
+        double dt = adaptive ? std::min(c.StableDt(cfl), fixedDt * 4) : fixedDt;
+        dt = std::min(dt, duration - t);
+        double dB[2] = {0, 0};
+        c.Update(dB, dt);
+        t += dt;
+        steps++;
+
+        if (!std::isfinite(c.X.F[N]) || !std::isfinite(c.Y.F[N]) || std::abs(c.X.F[N]) > 100)
+        {
+            blown = true;
+            break;
+        }
+
+        if (t >= nextOut - 1e-12 || t >= duration - 1e-12)
+        {
+            Metrics m = measure(c, rho, h, massInEnergy);
+            writeRow(out, t, m);
+            maxCerr = std::max(maxCerr, m.constraintErr);
+            if (!released || o.scenario != "release")
+                maxDE = std::max(maxDE, std::abs(m.kinetic + m.potential - E0));
+            while (nextOut <= t + 1e-12) nextOut += outDt;
+        }
+    }
+
+    double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
+    if (out != stdout) std::fclose(out);
+
+    std::string profile = o.str("profile", "");
+    if (!profile.empty() && !blown) writeProfile(profile, c, h);
+
+    std::fprintf(stderr, "%s: N=%d steps=%ld simulated=%.3f s wall=%.3f s (%.0f steps/s) max constraint err=%.3e max |E-E0|=%.3e%s\n",
+                 o.scenario.c_str(), N, steps, t, wall, steps / std::max(wall, 1e-9), maxCerr, maxDE,
+                 blown ? "  BLOWN UP" : "");
+    return blown ? 2 : 0;
+}
