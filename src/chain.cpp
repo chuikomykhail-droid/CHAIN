@@ -100,12 +100,11 @@ void Chain::Update(double dB[2], double dt)
         Cfs[3][i]=(M/Length)*((pow(Xt.D1[i],2) + pow(Yt.D1[i],2))+(q*q/2)*(pow(X.D1[i], 2) + pow(Y.D1[i],2)-1) + p*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i])) + (gamma)*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i]);
     }
 
-    double *BC0 = new double[3]{0,1,(M/Length)*g*Y.D1[0]};
-    double *BCN = new double[3]{0, 1, (M/Length)*(g*Y.D1[N]+axN*X.D1[N]+ayN*Y.D1[N])-gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N])};
+    double BC0[3] = {0, 1, (M/Length)*g*Y.D1[0]};
+    double BCN[3] = {0, 1, (M/Length)*(g*Y.D1[N]+axN*X.D1[N]+ayN*Y.D1[N])-gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N])};
 
     std::vector<double> T = solveDE2(N, h, BC0, BCN, Cfs);
     std::vector<double> Tl = GridFunction::Derivative(T, h, 1);
-    std::vector<double> Tll = GridFunction::Derivative(T, h, 2);
 
     std::vector<double> Xt2(N+1);
     std::vector<double> Yt2(N+1);
@@ -122,11 +121,10 @@ void Chain::Update(double dB[2], double dt)
 
     std::vector<double> zeros(N+1, 0.0);
 
-    Xt.Integrate(Xt2, zeros, dt);
-    Yt.Integrate(Yt2, zeros, dt);
+    // Производные скоростей пересчитаем один раз, после вязкости.
+    Xt.Integrate(Xt2, zeros, dt, false);
+    Yt.Integrate(Yt2, zeros, dt, false);
 
-    // Вязкость (расщепление): скорость каждого узла подтягивается к среднему скорости соседей.
-    // Концы не трогаем: A закреплена, скорость B задана снаружи.
     std::vector<double> Xvisc(N+1, 0.0);
     std::vector<double> Yvisc(N+1, 0.0);
     for (int i = 1; i < N; i++)
@@ -134,8 +132,10 @@ void Chain::Update(double dB[2], double dt)
         Xvisc[i]=nu*(Xt.F[i+1]-2*Xt.F[i]+Xt.F[i-1])/(h*h);
         Yvisc[i]=nu*(Yt.F[i+1]-2*Yt.F[i]+Yt.F[i-1])/(h*h);
     }
-    Xt.Integrate(Xvisc, zeros, dt);
-    Yt.Integrate(Yvisc, zeros, dt);
+    Xt.Integrate(Xvisc, zeros, dt, false);
+    Yt.Integrate(Yvisc, zeros, dt, false);
+    Xt.CalculateDerivatives();
+    Yt.CalculateDerivatives();
 
     X.Integrate(Xt.F, zeros, dt);
     Y.Integrate(Yt.F, zeros, dt);
