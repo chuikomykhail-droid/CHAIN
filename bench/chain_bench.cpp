@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -23,6 +24,8 @@ scenarios:
   mode      vertical chain hanging from A=(0,0), initial shape = Bessel mode,
             free end (or end mass if --endmass > 0)
   release   catenary between A and B, end B released at t = --release
+  drive     catenary between A and B, B oscillates: B0 + ramp(t) (dx, dy) sin(omega t)
+  path      catenary between A and B(0), B follows the trajectory from --path
   perf      steps per second for a list of N (--Ns), static scenario
 
 options (defaults in brackets):
@@ -32,15 +35,23 @@ options (defaults in brackets):
   --p 20 --q 10    Baumgarte coefficients
   --dt 0           fixed time step; 0 = StableDt(cfl) at t=0
   --cfl 0.25       safety factor for StableDt
-  --adaptive 0     1 = recompute StableDt(cfl) every step (default 1 for release)
-  --mode 1         Bessel mode number (mode)
+  --adaptive 0     1 = recompute StableDt(cfl) every step (default 1 for release, drive, path)
+  --mode 1         mode number (mode)
   --amp 1e-3       tip displacement of the initial mode, m (mode)
-  --endmass 0      point mass at the free end, kg (mode, release)
+  --endmass 0      point mass at the free end, kg (mode, release); in mode the
+                   initial shape is then the exact J0/Y0 mode of the loaded chain
   --bx 1.2 --by 0.5  position of B (static, release)
   --release 1      release time, s (release)
+  --dx 0.2 --dy 0  amplitude of the motion of B, m (drive)
+  --omega 2.66     angular frequency of the motion of B, 1/s (drive)
+  --ramp 1         time over which the amplitude grows smoothly to full, s (drive)
+  --path FILE      CSV rows t,x,y of B on a uniform time grid, cubic interpolation;
+                   B stays at the last point afterwards (path)
   --outdt 1e-3     output sampling interval, s
   --out FILE       CSV time series (default: stdout)
   --profile FILE   CSV of the final state along the chain: l,x,y,vx,vy,T
+  --frames FILE    CSV of snapshots, one row per frame: t, x[0..N], y[0..N], T[0..N]
+  --framedt 0.0333 interval between snapshots, s
   --Ns 100,200,400,800,1600,3200   grid sizes (perf)
   --steps 2000     steps per grid size (perf)
 )";
@@ -120,6 +131,134 @@ Metrics measure(const Chain& c, double rho, double h, double endMass)
     return m;
 }
 
+struct MassMode
+{
+    double s, a, A, B;
+
+    double U(double z) const
+    {
+        double r = s * std::sqrt(z + a);
+        return A * std::cyl_bessel_j(0.0, r) + B * std::cyl_neumann(0.0, r);
+    }
+    double dU(double z) const
+    {
+        double q = std::sqrt(z + a), r = s * q;
+        return -(A * std::cyl_bessel_j(1.0, r) + B * std::cyl_neumann(1.0, r)) * s / (2 * q);
+    }
+};
+
+MassMode makeMassMode(double s, double a, double length)
+{
+    double r = s * std::sqrt(length + a);
+    return {s, a, std::cyl_neumann(0.0, r), -std::cyl_bessel_j(0.0, r)};
+}
+
+double massResidual(double s, double a, double length)
+{
+    MassMode md = makeMassMode(s, a, length);
+    return md.dU(0) + s * s / 4 * md.U(0);
+}
+
+double massRoot(double a, double length, int mode)
+{
+    double s0 = 0.02, f0 = massResidual(s0, a, length);
+    int found = 0;
+    for (double s = s0 + 0.005; s < 60; s += 0.005)
+    {
+        double f = massResidual(s, a, length);
+        if ((f < 0) != (f0 < 0) && ++found == mode)
+        {
+            double lo = s0, hi = s;
+            for (int it = 0; it < 200; it++)
+            {
+                double mid = 0.5 * (lo + hi);
+                if ((massResidual(mid, a, length) < 0) == (massResidual(lo, a, length) < 0)) lo = mid; else hi = mid;
+            }
+            return 0.5 * (lo + hi);
+        }
+        s0 = s;
+        f0 = f;
+    }
+    return NAN;
+}
+
+double setMassMode(Chain& c, double length, int N, double rho, double endMass, int mode, double amp)
+{
+    double s = massRoot(endMass / rho, length, mode);
+    MassMode md = makeMassMode(s, endMass / rho, length);
+    double u0 = md.U(0), h = length / N;
+    constexpr int K = 64;
+    std::vector<double> xs(N + 1), ys(N + 1);
+    for (int i = 0; i < N; i++)
+    {
+        double dy = 0;
+        for (int j = 0; j < K; j++)
+        {
+            double sl = -amp * md.dU(length - (i * h + (j + 0.5) * h / K)) / u0;
+            dy -= std::sqrt(std::max(1 - sl * sl, 0.0)) * h / K;
+        }
+        xs[i + 1] = amp * md.U(length - (i + 1) * h) / u0;
+        ys[i + 1] = ys[i] + dy;
+    }
+    xs[0] = 0;
+    c.SetShape(xs, ys);
+    c.SetEndMass(endMass);
+    return s * std::sqrt(g) / 2;
+}
+
+double driveOffset(double t, double amp, double omega, double ramp)
+{
+    double r = (ramp > 0 && t < ramp) ? 0.5 * (1 - std::cos(std::numbers::pi * t / ramp)) : 1.0;
+    return amp * r * std::sin(omega * t);
+}
+
+struct Path
+{
+    std::vector<double> t, x, y;
+
+    bool load(const std::string& file)
+    {
+        FILE* f = std::fopen(file.c_str(), "r");
+        if (!f) return false;
+        char buf[256];
+        while (std::fgets(buf, sizeof buf, f))
+        {
+            double a, b, c;
+            if (std::sscanf(buf, "%lf,%lf,%lf", &a, &b, &c) == 3)
+            {
+                t.push_back(a);
+                x.push_back(b);
+                y.push_back(c);
+            }
+        }
+        std::fclose(f);
+        return t.size() >= 2;
+    }
+
+    double at(const std::vector<double>& v, double s) const
+    {
+        int n = (int)t.size();
+        double step = (t[n - 1] - t[0]) / (n - 1);
+        double u = std::clamp((s - t[0]) / step, 0.0, (double)(n - 1));
+        int i = std::min((int)u, n - 2);
+        u -= i;
+        auto p = [&](int k) { return v[std::clamp(k, 0, n - 1)]; };
+        double p0 = p(i - 1), p1 = p(i), p2 = p(i + 1), p3 = p(i + 2);
+        double m1 = 0.5 * (p2 - p0), m2 = 0.5 * (p3 - p1);
+        double u2 = u * u, u3 = u2 * u;
+        return (2 * u3 - 3 * u2 + 1) * p1 + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * p2 + (u3 - u2) * m2;
+    }
+};
+
+void writeFrame(FILE* f, double t, const Chain& c)
+{
+    std::fprintf(f, "%.6f", t);
+    for (double v : c.X.F) std::fprintf(f, ",%.7g", v);
+    for (double v : c.Y.F) std::fprintf(f, ",%.7g", v);
+    for (double v : c.Tension()) std::fprintf(f, ",%.6g", v);
+    std::fprintf(f, "\n");
+}
+
 void writeRow(FILE* f, double t, const Metrics& m)
 {
     std::fprintf(f, "%.9g,%.12g,%.12g,%.9g,%.9g,%.9g,%.9g,%.9g,%.6e,%.12g,%.12g,%.12g\n",
@@ -176,7 +315,7 @@ int main(int argc, char** argv)
         return 1;
     }
     if (o.scenario == "perf") return runPerf(o);
-    if (o.scenario != "static" && o.scenario != "mode" && o.scenario != "release")
+    if (o.scenario != "static" && o.scenario != "mode" && o.scenario != "release" && o.scenario != "drive" && o.scenario != "path")
     {
         std::fprintf(stderr, "unknown scenario: %s\n\n%s", o.scenario.c_str(), kUsage);
         return 1;
@@ -188,17 +327,41 @@ int main(int argc, char** argv)
     double endMass = o.num("endmass", 0);
     double duration = o.num("duration", 10), cfl = o.num("cfl", 0.25);
     double outDt = o.num("outdt", 1e-3), release = o.num("release", 1);
-    bool adaptive = o.num("adaptive", o.scenario == "release" ? 1 : 0) != 0;
+    bool moving = o.scenario == "drive" || o.scenario == "path";
+    bool adaptive = o.num("adaptive", (o.scenario == "release" || moving) ? 1 : 0) != 0;
 
     ChainParams prm{.gamma = o.num("gamma", 0), .nu = o.num("nu", 0),
                     .p = o.num("p", 20), .q = o.num("q", 10)};
     Chain c(length, N, mass, prm);
 
     double A[2] = {0, 0}, B[2] = {o.num("bx", 1.2), o.num("by", 0.5)};
+    Path path;
+    if (o.scenario == "path")
+    {
+        if (!path.load(o.str("path", "")))
+        {
+            std::fprintf(stderr, "cannot read path file '%s'\n", o.str("path", "").c_str());
+            return 1;
+        }
+        B[0] = path.at(path.x, 0);
+        B[1] = path.at(path.y, 0);
+    }
+    int mode = (int)o.num("mode", 1);
+    double omegaExact = 0;
     if (o.scenario == "mode")
     {
-        c.SetHangingMode(A, (int)o.num("mode", 1), o.num("amp", 1e-3));
-        if (endMass > 0) c.SetEndMass(endMass); else c.SetFreeEnd(true);
+        if (endMass > 0)
+        {
+            omegaExact = setMassMode(c, length, N, rho, endMass, mode, o.num("amp", 1e-3));
+        }
+        else
+        {
+            constexpr double j0[] = {2.404825557695773, 5.520078110286311, 8.653727912911013,
+                                     11.79153443901428, 14.93091770848779};
+            c.SetHangingMode(A, mode, o.num("amp", 1e-3));
+            c.SetFreeEnd(true);
+            omegaExact = j0[std::clamp(mode, 1, 5) - 1] / 2 * std::sqrt(g / length);
+        }
     }
     else
     {
@@ -219,11 +382,24 @@ int main(int argc, char** argv)
 
     std::fprintf(out, "# scenario=%s N=%d length=%g mass=%g gamma=%g nu=%g p=%g q=%g cfl=%g dt=%.6e adaptive=%d",
                  o.scenario.c_str(), N, length, mass, prm.gamma, prm.nu, prm.p, prm.q, cfl, fixedDt, (int)adaptive);
-    if (o.scenario == "mode") std::fprintf(out, " mode=%d amp=%g endmass=%g", (int)o.num("mode", 1), o.num("amp", 1e-3), endMass);
+    if (o.scenario == "mode") std::fprintf(out, " mode=%d amp=%g endmass=%g omega_exact=%.15g", mode, o.num("amp", 1e-3), endMass, omegaExact);
     else std::fprintf(out, " bx=%g by=%g", B[0], B[1]);
     if (o.scenario == "release") std::fprintf(out, " release=%g endmass=%g", release, endMass);
+    double driveX = o.num("dx", 0.2), driveY = o.num("dy", 0), omega = o.num("omega", 2.66), ramp = o.num("ramp", 1);
+    if (o.scenario == "drive") std::fprintf(out, " dx=%g dy=%g omega=%g ramp=%g", driveX, driveY, omega, ramp);
+    if (o.scenario == "path") std::fprintf(out, " path=%s", o.str("path", "").c_str());
     std::fprintf(out, "\n");
     std::fprintf(out, "t,tip_x,tip_y,tip_vx,tip_vy,T_max,T_min,T_A,constraint_err,kinetic,potential,energy\n");
+
+    FILE* frames = nullptr;
+    std::string framesPath = o.str("frames", "");
+    double frameDt = o.num("framedt", 1.0 / 30), nextFrame = frameDt;
+    if (!framesPath.empty())
+    {
+        frames = std::fopen(framesPath.c_str(), "w");
+        if (!frames) { std::fprintf(stderr, "cannot open %s\n", framesPath.c_str()); return 1; }
+        writeFrame(frames, 0, c);
+    }
 
     Metrics m0 = measure(c, rho, h, massInEnergy);
     writeRow(out, 0, m0);
@@ -244,8 +420,18 @@ int main(int argc, char** argv)
         }
 
         double dt = adaptive ? std::min(c.StableDt(cfl), fixedDt * 4) : fixedDt;
-        dt = std::min(dt, duration - t);
+        if (!moving) dt = std::min(dt, duration - t);
         double dB[2] = {0, 0};
+        if (o.scenario == "drive")
+        {
+            dB[0] = driveOffset(t + dt, driveX, omega, ramp) - driveOffset(t, driveX, omega, ramp);
+            dB[1] = driveOffset(t + dt, driveY, omega, ramp) - driveOffset(t, driveY, omega, ramp);
+        }
+        else if (o.scenario == "path")
+        {
+            dB[0] = path.at(path.x, t + dt) - path.at(path.x, t);
+            dB[1] = path.at(path.y, t + dt) - path.at(path.y, t);
+        }
         c.Update(dB, dt);
         t += dt;
         steps++;
@@ -261,14 +447,20 @@ int main(int argc, char** argv)
             Metrics m = measure(c, rho, h, massInEnergy);
             writeRow(out, t, m);
             maxCerr = std::max(maxCerr, m.constraintErr);
-            if (!released || o.scenario != "release")
+            if (o.scenario == "static" || o.scenario == "mode" || (o.scenario == "release" && !released))
                 maxDE = std::max(maxDE, std::abs(m.kinetic + m.potential - E0));
             while (nextOut <= t + 1e-12) nextOut += outDt;
+        }
+        if (frames && t >= nextFrame - 1e-12)
+        {
+            writeFrame(frames, t, c);
+            while (nextFrame <= t + 1e-12) nextFrame += frameDt;
         }
     }
 
     double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
     if (out != stdout) std::fclose(out);
+    if (frames) std::fclose(frames);
 
     std::string profile = o.str("profile", "");
     if (!profile.empty() && !blown) writeProfile(profile, c, h);
