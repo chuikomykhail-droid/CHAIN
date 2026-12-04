@@ -152,12 +152,20 @@ void Chain::SolveTension(double axN, double ayN)
         Cfs[i].resize(N+1);
     }
 
+    std::vector<double> Xlll, Ylll;
+    if (nu > 0)
+    {
+        Xlll = GridFunction::Derivative(Xt.F, h, 3);
+        Ylll = GridFunction::Derivative(Yt.F, h, 3);
+    }
+
     for (int i= 0; i<N+1; i++)
     {
         Cfs[2][i]=pow(X.D1[i],2) + pow(Y.D1[i],2);
         Cfs[1][i]=0;
         Cfs[0][i]=-(pow(X.D2[i], 2) + pow(Y.D2[i], 2));
         Cfs[3][i]=(M/Length)*((pow(Xt.D1[i],2) + pow(Yt.D1[i],2))+(q*q/2)*(pow(X.D1[i], 2) + pow(Y.D1[i],2)-1) + p*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i])) + (gamma)*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i]);
+        if (nu > 0) Cfs[3][i] += (M/Length)*nu*(X.D1[i]*Xlll[i] + Y.D1[i]*Ylll[i]);
     }
 
     double BC0[3] = {0, 1, (M/Length)*g*Y.D1[0]};
