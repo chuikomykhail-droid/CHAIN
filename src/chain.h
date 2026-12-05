@@ -10,6 +10,7 @@ struct ChainParams
     double nu = 0.005;
     double p = 20;
     double q = 10;
+    bool viscousTension = false;
 };
 
 class Chain
@@ -58,6 +59,7 @@ private:
     double h;
     double M, Length;
     double gamma, nu, p, q;
+    bool viscousTension;
     double Tmax = 0;   // max|T| по нити на последнем шаге
     bool freeEnd = false;
     double endMass = 0;

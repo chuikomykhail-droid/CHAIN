@@ -17,6 +17,7 @@ Chain::Chain(double Length, int N, double M, ChainParams params)
     this->nu = params.nu;
     this->p = params.p;
     this->q = params.q;
+    this->viscousTension = params.viscousTension;
     this->N = N;
     this->M = M;
     this->Length = Length;
@@ -153,7 +154,7 @@ void Chain::SolveTension(double axN, double ayN)
     }
 
     std::vector<double> Xlll, Ylll;
-    if (nu > 0)
+    if (nu > 0 && viscousTension)
     {
         Xlll = GridFunction::Derivative(Xt.F, h, 3);
         Ylll = GridFunction::Derivative(Yt.F, h, 3);
@@ -165,7 +166,7 @@ void Chain::SolveTension(double axN, double ayN)
         Cfs[1][i]=0;
         Cfs[0][i]=-(pow(X.D2[i], 2) + pow(Y.D2[i], 2));
         Cfs[3][i]=(M/Length)*((pow(Xt.D1[i],2) + pow(Yt.D1[i],2))+(q*q/2)*(pow(X.D1[i], 2) + pow(Y.D1[i],2)-1) + p*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i])) + (gamma)*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i]);
-        if (nu > 0) Cfs[3][i] += (M/Length)*nu*(X.D1[i]*Xlll[i] + Y.D1[i]*Ylll[i]);
+        if (nu > 0 && viscousTension) Cfs[3][i] += (M/Length)*nu*(X.D1[i]*Xlll[i] + Y.D1[i]*Ylll[i]);
     }
 
     double BC0[3] = {0, 1, (M/Length)*g*Y.D1[0]};

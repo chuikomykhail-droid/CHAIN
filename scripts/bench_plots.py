@@ -251,7 +251,7 @@ def fig_whip():
     fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.9), sharey=True, constrained_layout=True)
     for ax, nu, lab in zip(axes, [0, 0.02], ["(a)", "(b)"]):
         for k, N in enumerate(Ns):
-            df, _ = run(f"whip_nu{nu}_N{N}", "release", N=N, nu=nu, **RELEASE)
+            df, _ = run(f"whip_nu{nu}_N{N}", "release", N=N, nu=nu, vterm=1, **RELEASE)
             ax.semilogy(df.t, df.constraint_err.clip(lower=1e-12), color=ps.SHADES[k + 1], lw=0.8, label=f"$N={N}$")
         ax.axvline(1.0, color=ps.FAINT, lw=0.7, zorder=0)
         ax.set_xlim(0.9, 2.2)
@@ -269,7 +269,7 @@ def fig_ablation():
     ax = axes[0]
     res = {}
     for k, (p, q) in enumerate(pq):
-        df, _ = run(f"baum_p{p}_q{q}", "release", N=400, nu=0.02, p=p, q=q, gamma=-0.05, duration=1.5, outdt=0.002)
+        df, _ = run(f"baum_p{p}_q{q}", "release", N=400, nu=0.02, vterm=1, p=p, q=q, gamma=-0.05, duration=1.5, outdt=0.002)
         ax.semilogy(df.t, df.constraint_err.clip(lower=1e-12), color=ps.SHADES[k + 1], lw=0.9,
                     label=f"$p={p},\\ q={q}$")
         res[(p, q)] = float(df.constraint_err.max())
@@ -284,7 +284,7 @@ def fig_ablation():
     Ns = np.array([200, 400, 800, 1600])
     peak = {}
     for k, nu in enumerate([0, 0.005, 0.02, 0.05]):
-        vals = np.array([run(f"whip_nu{nu}_N{N}", "release", N=N, nu=nu, **RELEASE)[0].constraint_err.max()
+        vals = np.array([run(f"whip_nu{nu}_N{N}", "release", N=N, nu=nu, vterm=1, **RELEASE)[0].constraint_err.max()
                          for N in Ns])
         peak[nu] = vals
         ax.loglog(Ns, vals, marker=ps.MARKERS[k], color=ps.SHADES[k + 1],

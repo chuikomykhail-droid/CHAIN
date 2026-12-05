@@ -25,7 +25,7 @@ def frames(name, scenario, framedt=1 / FPS, **kw):
     path = ctx.data / f"{name}_frames.csv"
     if ctx.force or not path.exists():
         cmd = [str(ctx.exe), scenario] + sum(([f"--{k}", str(v)] for k, v in kw.items()), [])
-        cmd += ["--out", str(ctx.data / f"{name}.csv"), "--frames", str(path), "--framedt", str(framedt)]
+        cmd += ["--vterm", "1", "--out", str(ctx.data / f"{name}.csv"), "--frames", str(path), "--framedt", str(framedt)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         print(r.stderr.strip(), flush=True)
     a = np.loadtxt(path, delimiter=",")

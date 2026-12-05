@@ -56,7 +56,17 @@ stays near $2\cdot10^{-6}$ ($3\cdot10^{-6}$ without Baumgarte terms).
 B, hanging at $(1.2,\ 0.5)$, is released from the catenary at $t = 1$ s; about
 0.6 s later the free end cracks like a whip (tip speed ≈ 19 m/s). Without viscosity this is a genuine
 singularity: the constraint error at the whip *grows* with $N$. With the viscosity
-$\nu\,\mathbf r_{tll}$ (and its term in the tension equation) it converges as $O(h)$.
+$\nu\,\mathbf r_{tll}$ and its contribution $\rho\nu\,\mathbf r_l\cdot\mathbf r_{tlll}$ to the
+tension equation, it converges as $O(h)$.
+
+That contribution is switched off by default (`ChainParams::viscousTension`,
+`chain_bench --vterm 1`). With it on, interactive dragging blows up much more
+often: in 30 random mouse drags with the viewer's parameters, 29 failed instead of
+16 at moderate speed, and 24 instead of 6 at low speed. The third derivative of
+the velocity feeds grid-scale noise back into $T$. Two equivalent forms with lower
+velocity derivatives behaved the same. Without the term, the whip error at
+$\nu = 0.02$ stays at 0.05–0.07 for all $N$. All runs in this document and the
+README GIFs use `--vterm 1`.
 
 ![Whip constraint error](img/whip_constraint.svg)
 

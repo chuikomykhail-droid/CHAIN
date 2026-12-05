@@ -33,6 +33,7 @@ options (defaults in brackets):
   --mass 1         chain mass, kg          --duration 10   simulated time, s
   --gamma 0        air drag (<0)           --nu 0          viscosity along the chain
   --p 20 --q 10    Baumgarte coefficients
+  --vterm 0        1 = viscous term rho*nu*(r_l . r_tlll) in the tension equation
   --dt 0           fixed time step; 0 = StableDt(cfl) at t=0
   --cfl 0.25       safety factor for StableDt
   --adaptive 0     1 = recompute StableDt(cfl) every step (default 1 for release, drive, path)
@@ -290,7 +291,8 @@ int runPerf(const Options& o)
     for (int N : Ns)
     {
         Chain c(length, N, mass, {.gamma = o.num("gamma", 0), .nu = o.num("nu", 0),
-                                  .p = o.num("p", 20), .q = o.num("q", 10)});
+                                  .p = o.num("p", 20), .q = o.num("q", 10),
+                                  .viscousTension = o.num("vterm", 0) != 0});
         c.SetCatenary(A, B);
         double dt = c.StableDt(o.num("cfl", 0.25));
         double dB[2] = {0, 0};
@@ -331,7 +333,8 @@ int main(int argc, char** argv)
     bool adaptive = o.num("adaptive", (o.scenario == "release" || moving) ? 1 : 0) != 0;
 
     ChainParams prm{.gamma = o.num("gamma", 0), .nu = o.num("nu", 0),
-                    .p = o.num("p", 20), .q = o.num("q", 10)};
+                    .p = o.num("p", 20), .q = o.num("q", 10),
+                                  .viscousTension = o.num("vterm", 0) != 0};
     Chain c(length, N, mass, prm);
 
     double A[2] = {0, 0}, B[2] = {o.num("bx", 1.2), o.num("by", 0.5)};
@@ -380,8 +383,8 @@ int main(int argc, char** argv)
         if (!out) { std::fprintf(stderr, "cannot open %s\n", outPath.c_str()); return 1; }
     }
 
-    std::fprintf(out, "# scenario=%s N=%d length=%g mass=%g gamma=%g nu=%g p=%g q=%g cfl=%g dt=%.6e adaptive=%d",
-                 o.scenario.c_str(), N, length, mass, prm.gamma, prm.nu, prm.p, prm.q, cfl, fixedDt, (int)adaptive);
+    std::fprintf(out, "# scenario=%s N=%d length=%g mass=%g gamma=%g nu=%g p=%g q=%g vterm=%d cfl=%g dt=%.6e adaptive=%d",
+                 o.scenario.c_str(), N, length, mass, prm.gamma, prm.nu, prm.p, prm.q, (int)prm.viscousTension, cfl, fixedDt, (int)adaptive);
     if (o.scenario == "mode") std::fprintf(out, " mode=%d amp=%g endmass=%g omega_exact=%.15g", mode, o.num("amp", 1e-3), endMass, omegaExact);
     else std::fprintf(out, " bx=%g by=%g", B[0], B[1]);
     if (o.scenario == "release") std::fprintf(out, " release=%g endmass=%g", release, endMass);
