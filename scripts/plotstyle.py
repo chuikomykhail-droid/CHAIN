@@ -58,6 +58,8 @@ def apply():
         "axes.facecolor": "white",
         "savefig.facecolor": "white",
         "savefig.dpi": 200,
+        "svg.fonttype": "path",
+        "svg.hashsalt": "chain",
         "savefig.bbox": "tight",
         "savefig.pad_inches": 0.04,
     })

@@ -322,7 +322,7 @@ def main():
     ap.add_argument("--exe")
     ap.add_argument("--data", default=str(ROOT / "out" / "bench"))
     ap.add_argument("--out", default=str(ROOT / "docs" / "img"))
-    ap.add_argument("--formats", default="png")
+    ap.add_argument("--formats", default="svg")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--only", default="")
     a = ap.parse_args()

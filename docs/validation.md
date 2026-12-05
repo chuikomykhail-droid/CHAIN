@@ -10,7 +10,7 @@ B held fixed, the chain starts from the exact catenary. The tension at $t = 0$ i
 compared with $T = \rho g\sqrt{a^2 + s^2}$, and the shape after 5 s of simulated
 time with the exact curve.
 
-![Static convergence](img/static_convergence.png)
+![Static convergence](img/static_convergence.svg)
 
 Both errors converge with order 2.00.
 
@@ -26,7 +26,7 @@ $u = A\,J_0(s\sqrt{z+a}) + B\,Y_0(s\sqrt{z+a})$, $a = m/\rho$, $s = 2\omega/\sqr
 with $u'(0) + \tfrac{s^2}{4}u(0) = 0$ at the mass. The initial shape is the exact
 mode, and the frequency is measured from zero crossings of the tip.
 
-![Mode frequency convergence](img/mode_frequency_convergence.png)
+![Mode frequency convergence](img/mode_frequency_convergence.svg)
 
 | case | observed order |
 |---|---|
@@ -35,7 +35,7 @@ mode, and the frequency is measured from zero crossings of the tip.
 | end mass, $\mu = 0.1$ | 1.96 |
 | end mass, $\mu = 1$ | 2.03 |
 
-![End-mass frequency](img/end_mass_frequency.png)
+![End-mass frequency](img/end_mass_frequency.svg)
 
 From the free chain ($\mu \to 0$) to the pendulum ($\mu \to \infty$) the
 fundamental frequency at $N = 400$ matches the exact value to
@@ -45,7 +45,7 @@ $2\cdot10^{-8}$ – $5\cdot10^{-6}$.
 
 Mode 1, tip amplitude 0.1 m, $N = 200$, 100 s (about 90 periods).
 
-![Long-run conservation](img/long_run_conservation.png)
+![Long-run conservation](img/long_run_conservation.svg)
 
 The symplectic Euler energy oscillates within $\approx 1.5\cdot10^{-3}\,K_{\max}$
 with a drift of $\approx 1.5\cdot10^{-4}\,K_{\max}$ over 100 s. The constraint error
@@ -58,11 +58,11 @@ B, hanging at $(1.2,\ 0.5)$, is released from the catenary at $t = 1$ s; about
 singularity: the constraint error at the whip *grows* with $N$. With the viscosity
 $\nu\,\mathbf r_{tll}$ (and its term in the tension equation) it converges as $O(h)$.
 
-![Whip constraint error](img/whip_constraint.png)
+![Whip constraint error](img/whip_constraint.svg)
 
 ## Ablations
 
-![Ablation](img/ablation.png)
+![Ablation](img/ablation.svg)
 
 (a) Baumgarte coefficients $p, q$: maximal constraint error over the first 0.5 s
 after releasing B ($N = 400$, $\nu = 0.02$), before the whip:
@@ -80,7 +80,7 @@ after releasing B ($N = 400$, $\nu = 0.02$), before the whip:
 
 ## Performance
 
-![Performance](img/performance.png)
+![Performance](img/performance.svg)
 
 One time step costs $O(N)$ (tridiagonal solve + explicit update), about
 60 ns per node on a laptop CPU. The CFL condition gives $\Delta t \propto h$, so a
