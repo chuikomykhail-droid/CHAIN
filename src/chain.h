@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <vector>
 #include "gridFunction.h"
 
@@ -16,29 +17,31 @@ struct ChainParams
 class Chain
 {
 public:
-    // Положение нити: X.F[i], Y.F[i] — координаты точки с параметром l_i = i*h.
-    // X.F[0], Y.F[0] — точка A, X.F[N], Y.F[N] — точка B.
-    GridFunction X, Y;
+    // Положение нити: R[0].F[i], R[1].F[i], R[2].F[i] — координаты x, y, z точки с параметром l_i = i*h.
+    // Ось y вертикальна (сила тяжести вдоль -y). Индекс 0 — точка A, индекс N — точка B.
+    std::array<GridFunction, 3> R;
 
     Chain(double Length, int N, double M, ChainParams params = {});
 
     /*
     Заполняет X, Y цепной линией длины Length через A и B
     по равномерной сетке по длине дуги: l_i = i*h, h = Length/N.
-    Требуется A[0] != B[0] и Length > |AB|.
+    Линия лежит в вертикальной плоскости через A и B.
+    Требуется ненулевое горизонтальное расстояние между A и B и Length > |AB|.
 
     Цепная линия y = a*cosh((x - x0)/a) + c.
     По длине дуги s от нижней точки: x(s) = x0 + a*asinh(s/a),  y(s) = c + sqrt(a^2 + s^2).
     */
-    void SetCatenary(const double A[2], const double B[2]);
-    void SetHangingMode(const double A[2], int mode, double amplitude);
-    void SetShape(const std::vector<double>& xs, const std::vector<double>& ys);
+    void SetCatenary(const double A[3], const double B[3]);
+    void SetHangingMode(const double A[3], int mode, double amplitude);
+    void SetShape(const std::vector<double>& xs, const std::vector<double>& ys,
+                  const std::vector<double>& zs);
 
     void SetFreeEnd(bool free);
     void SetEndMass(double m);
 
     // Шаг по времени dt; dB — сдвиг точки B за этот шаг.
-    void Update(double dB[2], double dt);
+    void Update(const double dB[3], double dt);
 
     // Наибольший устойчивый шаг по времени для явной схемы (с запасом cfl < 1):
     //   волны:    c*dt/h <= cfl,  c = sqrt(max|T| / rho) — скорость поперечных волн;
@@ -47,12 +50,11 @@ public:
     double StableDt(double cfl = 0.5) const;
 
     const std::vector<double>& Tension() const { return T; }
-    const GridFunction& Vx() const { return Xt; }
-    const GridFunction& Vy() const { return Yt; }
+    const GridFunction& V(int k) const { return Rt[k]; }
 
 private:
     std::vector<double> L;
-    GridFunction Xt, Yt;
+    std::array<GridFunction, 3> Rt;
     std::vector<double> T;
 
     int N;
@@ -64,5 +66,5 @@ private:
     bool freeEnd = false;
     double endMass = 0;
 
-    void SolveTension(double axN, double ayN);
+    void SolveTension(const double aN[3]);
 };

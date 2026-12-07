@@ -103,10 +103,11 @@ struct Metrics
 
 Metrics measure(const Chain& c, double rho, double h, double endMass)
 {
-    const auto& x = c.X.F;
-    const auto& y = c.Y.F;
-    const auto& vx = c.Vx().F;
-    const auto& vy = c.Vy().F;
+    const auto& x = c.R[0].F;
+    const auto& y = c.R[1].F;
+    const auto& vx = c.V(0).F;
+    const auto& vy = c.V(1).F;
+    const auto& vz = c.V(2).F;
     const auto& T = c.Tension();
     int N = (int)x.size() - 1;
 
@@ -121,13 +122,13 @@ Metrics measure(const Chain& c, double rho, double h, double endMass)
 
     for (int i = 0; i <= N; i++)
     {
-        double e = std::abs(std::hypot(c.X.D1[i], c.Y.D1[i]) - 1);
+        double e = std::abs(std::hypot(c.R[0].D1[i], c.R[1].D1[i], c.R[2].D1[i]) - 1);
         m.constraintErr = std::max(m.constraintErr, e);
         double w = (i == 0 || i == N) ? 0.5 : 1.0;
-        m.kinetic += w * rho * h * 0.5 * (vx[i] * vx[i] + vy[i] * vy[i]);
+        m.kinetic += w * rho * h * 0.5 * (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]);
         m.potential += w * rho * h * g * y[i];
     }
-    m.kinetic += endMass * 0.5 * (vx[N] * vx[N] + vy[N] * vy[N]);
+    m.kinetic += endMass * 0.5 * (vx[N] * vx[N] + vy[N] * vy[N] + vz[N] * vz[N]);
     m.potential += endMass * g * y[N];
     return m;
 }
@@ -202,7 +203,7 @@ double setMassMode(Chain& c, double length, int N, double rho, double endMass, i
         ys[i + 1] = ys[i] + dy;
     }
     xs[0] = 0;
-    c.SetShape(xs, ys);
+    c.SetShape(xs, ys, std::vector<double>(xs.size(), 0.0));
     c.SetEndMass(endMass);
     return s * std::sqrt(g) / 2;
 }
@@ -254,8 +255,8 @@ struct Path
 void writeFrame(FILE* f, double t, const Chain& c)
 {
     std::fprintf(f, "%.6f", t);
-    for (double v : c.X.F) std::fprintf(f, ",%.7g", v);
-    for (double v : c.Y.F) std::fprintf(f, ",%.7g", v);
+    for (double v : c.R[0].F) std::fprintf(f, ",%.7g", v);
+    for (double v : c.R[1].F) std::fprintf(f, ",%.7g", v);
     for (double v : c.Tension()) std::fprintf(f, ",%.6g", v);
     std::fprintf(f, "\n");
 }
@@ -272,9 +273,9 @@ void writeProfile(const std::string& path, const Chain& c, double h)
     FILE* f = std::fopen(path.c_str(), "w");
     if (!f) { std::fprintf(stderr, "cannot open %s\n", path.c_str()); return; }
     std::fprintf(f, "l,x,y,vx,vy,T\n");
-    for (size_t i = 0; i < c.X.F.size(); i++)
-        std::fprintf(f, "%.12g,%.15g,%.15g,%.12g,%.12g,%.12g\n", i * h, c.X.F[i], c.Y.F[i],
-                     c.Vx().F[i], c.Vy().F[i], c.Tension()[i]);
+    for (size_t i = 0; i < c.R[0].F.size(); i++)
+        std::fprintf(f, "%.12g,%.15g,%.15g,%.12g,%.12g,%.12g\n", i * h, c.R[0].F[i], c.R[1].F[i],
+                     c.V(0).F[i], c.V(1).F[i], c.Tension()[i]);
     std::fclose(f);
 }
 
@@ -285,7 +286,7 @@ int runPerf(const Options& o)
     for (std::string tok; std::getline(ss, tok, ',');) Ns.push_back(std::atoi(tok.c_str()));
     int steps = (int)o.num("steps", 2000);
     double length = o.num("length", 2), mass = o.num("mass", 1);
-    double A[2] = {0, 0}, B[2] = {o.num("bx", 1.2), o.num("by", 0.5)};
+    double A[3] = {0, 0, 0}, B[3] = {o.num("bx", 1.2), o.num("by", 0.5), 0};
 
     std::printf("N,steps,seconds,steps_per_s,us_per_step,ns_per_node\n");
     for (int N : Ns)
@@ -295,7 +296,7 @@ int runPerf(const Options& o)
                                   .viscousTension = o.num("vterm", 0) != 0});
         c.SetCatenary(A, B);
         double dt = c.StableDt(o.num("cfl", 0.25));
-        double dB[2] = {0, 0};
+        double dB[3] = {0, 0, 0};
         for (int s = 0; s < steps / 10; s++) c.Update(dB, dt);
         auto t0 = std::chrono::steady_clock::now();
         for (int s = 0; s < steps; s++) c.Update(dB, dt);
@@ -337,7 +338,7 @@ int main(int argc, char** argv)
                                   .viscousTension = o.num("vterm", 0) != 0};
     Chain c(length, N, mass, prm);
 
-    double A[2] = {0, 0}, B[2] = {o.num("bx", 1.2), o.num("by", 0.5)};
+    double A[3] = {0, 0, 0}, B[3] = {o.num("bx", 1.2), o.num("by", 0.5), 0};
     Path path;
     if (o.scenario == "path")
     {
@@ -424,7 +425,7 @@ int main(int argc, char** argv)
 
         double dt = adaptive ? std::min(c.StableDt(cfl), fixedDt * 4) : fixedDt;
         if (!moving) dt = std::min(dt, duration - t);
-        double dB[2] = {0, 0};
+        double dB[3] = {0, 0, 0};
         if (o.scenario == "drive")
         {
             dB[0] = driveOffset(t + dt, driveX, omega, ramp) - driveOffset(t, driveX, omega, ramp);
@@ -439,7 +440,7 @@ int main(int argc, char** argv)
         t += dt;
         steps++;
 
-        if (!std::isfinite(c.X.F[N]) || !std::isfinite(c.Y.F[N]) || std::abs(c.X.F[N]) > 100)
+        if (!std::isfinite(c.R[0].F[N]) || !std::isfinite(c.R[1].F[N]) || std::abs(c.R[0].F[N]) > 100)
         {
             blown = true;
             break;

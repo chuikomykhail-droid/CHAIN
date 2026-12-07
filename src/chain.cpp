@@ -9,6 +9,7 @@
 
 namespace {
     constexpr double g = 9.807;
+    constexpr int up = 1;
 }
 
 Chain::Chain(double Length, int N, double M, ChainParams params)
@@ -28,38 +29,44 @@ Chain::Chain(double Length, int N, double M, ChainParams params)
         L[i]=i*h;
     }
 
-    Xt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
-    Yt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
+    for (auto& v : Rt) v = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
 }
 
-void Chain::SetShape(const std::vector<double>& xs, const std::vector<double>& ys)
+void Chain::SetShape(const std::vector<double>& xs, const std::vector<double>& ys,
+                     const std::vector<double>& zs)
 {
-    if ((int)xs.size() != N+1 || (int)ys.size() != N+1)
-        throw std::invalid_argument("Chain::SetShape: xs and ys must have N+1 points");
+    const std::vector<double>* shape[3] = {&xs, &ys, &zs};
+    for (auto s : shape)
+        if ((int)s->size() != N+1)
+            throw std::invalid_argument("Chain::SetShape: xs, ys and zs must have N+1 points");
 
-    X = GridFunction(L, xs, N, 2);
-    Y = GridFunction(L, ys, N, 2);
-    Xt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
-    Yt = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
+    for (int k = 0; k < 3; k++)
+    {
+        R[k] = GridFunction(L, *shape[k], N, 2);
+        Rt[k] = GridFunction(L, std::vector<double>(N+1, 0.0), N, 1);
+    }
 
-    SolveTension(0, 0);
+    double zero[3] = {0, 0, 0};
+    SolveTension(zero);
 }
 
 void Chain::SetFreeEnd(bool free)
 {
     freeEnd = free;
     endMass = 0;
-    if (!X.F.empty()) SolveTension(0, 0);
+    double zero[3] = {0, 0, 0};
+    if (!R[0].F.empty()) SolveTension(zero);
 }
 
 void Chain::SetEndMass(double m)
 {
     freeEnd = true;
     endMass = std::max(m, 0.0);
-    if (!X.F.empty()) SolveTension(0, 0);
+    double zero[3] = {0, 0, 0};
+    if (!R[0].F.empty()) SolveTension(zero);
 }
 
-void Chain::SetHangingMode(const double A[2], int mode, double amplitude)
+void Chain::SetHangingMode(const double A[3], int mode, double amplitude)
 {
     constexpr double j0[] = {2.404825557695773, 5.520078110286311, 8.653727912911013,
                              11.79153443901428, 14.93091770848779};
@@ -77,7 +84,7 @@ void Chain::SetHangingMode(const double A[2], int mode, double amplitude)
     };
 
     constexpr int K = 64;
-    std::vector<double> xs(N+1), ys(N+1);
+    std::vector<double> xs(N+1), ys(N+1), zs(N+1, A[2]);
     xs[0] = A[0];
     ys[0] = A[1];
     for (int i = 0; i < N; i++)
@@ -92,16 +99,16 @@ void Chain::SetHangingMode(const double A[2], int mode, double amplitude)
         ys[i+1] = ys[i] + dy;
     }
 
-    SetShape(xs, ys);
+    SetShape(xs, ys, zs);
 }
 
-void Chain::SetCatenary(const double A[2], const double B[2])
+void Chain::SetCatenary(const double A[3], const double B[3])
 {
-    bool swapped = B[0] < A[0];
-    double x1 = swapped ? B[0] : A[0], y1 = swapped ? B[1] : A[1];
-    double x2 = swapped ? A[0] : B[0], y2 = swapped ? A[1] : B[1];
-
-    double dx = x2 - x1, dy = y2 - y1;
+    double ex = B[0] - A[0], ez = B[2] - A[2];
+    double dx = std::hypot(ex, ez);
+    ex /= dx;
+    ez /= dx;
+    double dy = B[1] - A[1];
 
     double r = std::sqrt(Length*Length - dy*dy) / dx;
     double lo = 0, hi = 1;
@@ -114,26 +121,22 @@ void Chain::SetCatenary(const double A[2], const double B[2])
     double xi = 0.5 * (lo + hi);
     double a = dx / (2 * xi);
 
-    double x0 = 0.5 * (x1 + x2) - a * std::atanh(dy / Length);
-    double c  = y1 - a * std::cosh((x1 - x0) / a);
+    double u0 = 0.5 * dx - a * std::atanh(dy / Length);
+    double c  = A[1] - a * std::cosh(-u0 / a);
 
-    double s1 = a * std::sinh((x1 - x0) / a);
+    double s1 = a * std::sinh(-u0 / a);
 
-    std::vector<double> xs(N+1), ys(N+1);
+    std::vector<double> xs(N+1), ys(N+1), zs(N+1);
     for (int i = 0; i <= N; i++)
     {
         double s = s1 + i * h;
-        xs[i] = x0 + a * std::asinh(s / a);
+        double u = u0 + a * std::asinh(s / a);
+        xs[i] = A[0] + ex * u;
         ys[i] = c + std::sqrt(a*a + s*s);
+        zs[i] = A[2] + ez * u;
     }
 
-    if (swapped)
-    {
-        std::reverse(xs.begin(), xs.end());
-        std::reverse(ys.begin(), ys.end());
-    }
-
-    SetShape(xs, ys);
+    SetShape(xs, ys, zs);
 }
 
 double Chain::StableDt(double cfl) const
@@ -144,7 +147,7 @@ double Chain::StableDt(double cfl) const
     return dt;
 }
 
-void Chain::SolveTension(double axN, double ayN)
+void Chain::SolveTension(const double aN[3])
 {
     std::array<std::vector<double>, 4> Cfs;
 
@@ -153,29 +156,43 @@ void Chain::SolveTension(double axN, double ayN)
         Cfs[i].resize(N+1);
     }
 
-    std::vector<double> Xlll, Ylll;
-    if (nu > 0 && viscousTension)
-    {
-        Xlll = GridFunction::Derivative(Xt.F, h, 3);
-        Ylll = GridFunction::Derivative(Yt.F, h, 3);
-    }
+    bool viscous = nu > 0 && viscousTension;
+    std::array<std::vector<double>, 3> Rlll;
+    if (viscous)
+        for (int k = 0; k < 3; k++) Rlll[k] = GridFunction::Derivative(Rt[k].F, h, 3);
 
     for (int i= 0; i<N+1; i++)
     {
-        Cfs[2][i]=pow(X.D1[i],2) + pow(Y.D1[i],2);
+        double r1r1 = 0, r2r2 = 0, v1v1 = 0, r1v1 = 0, r1v3 = 0;
+        for (int k = 0; k < 3; k++)
+        {
+            r1r1 += R[k].D1[i]*R[k].D1[i];
+            r2r2 += R[k].D2[i]*R[k].D2[i];
+            v1v1 += Rt[k].D1[i]*Rt[k].D1[i];
+            r1v1 += R[k].D1[i]*Rt[k].D1[i];
+            if (viscous) r1v3 += R[k].D1[i]*Rlll[k][i];
+        }
+        Cfs[2][i]=r1r1;
         Cfs[1][i]=0;
-        Cfs[0][i]=-(pow(X.D2[i], 2) + pow(Y.D2[i], 2));
-        Cfs[3][i]=(M/Length)*((pow(Xt.D1[i],2) + pow(Yt.D1[i],2))+(q*q/2)*(pow(X.D1[i], 2) + pow(Y.D1[i],2)-1) + p*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i])) + (gamma)*(X.D1[i]*Xt.D1[i]+Y.D1[i]*Yt.D1[i]);
-        if (nu > 0 && viscousTension) Cfs[3][i] += (M/Length)*nu*(X.D1[i]*Xlll[i] + Y.D1[i]*Ylll[i]);
+        Cfs[0][i]=-r2r2;
+        Cfs[3][i]=(M/Length)*(v1v1+(q*q/2)*(r1r1-1) + p*r1v1) + (gamma)*r1v1;
+        if (viscous) Cfs[3][i] += (M/Length)*nu*r1v3;
     }
 
-    double BC0[3] = {0, 1, (M/Length)*g*Y.D1[0]};
-    double BCN[3] = {0, 1, (M/Length)*(g*Y.D1[N]+axN*X.D1[N]+ayN*Y.D1[N])-gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N])};
+    double rNvN = 0, rNaN = 0;
+    for (int k = 0; k < 3; k++)
+    {
+        rNvN += R[k].D1[N]*Rt[k].F[N];
+        rNaN += R[k].D1[N]*aN[k];
+    }
+
+    double BC0[3] = {0, 1, (M/Length)*g*R[up].D1[0]};
+    double BCN[3] = {0, 1, (M/Length)*(g*R[up].D1[N]+rNaN)-gamma*rNvN};
     if (freeEnd && endMass > 0)
     {
         BCN[0] = (M/Length)/endMass;
         BCN[1] = 1;
-        BCN[2] = -gamma*(X.D1[N]*Xt.F[N]+Y.D1[N]*Yt.F[N]);
+        BCN[2] = -gamma*rNvN;
     }
     else if (freeEnd)
     {
@@ -190,61 +207,55 @@ void Chain::SolveTension(double axN, double ayN)
     for (double Ti : T) Tmax = std::max(Tmax, std::abs(Ti));
 }
 
-void Chain::Update(double dB[2], double dt)
+void Chain::Update(const double dB[3], double dt)
 {
-    double vxN_old=Xt.F[N];
-    double vyN_old=Yt.F[N];
-
-    double vxN=dB[0]/dt;
-    double vyN=dB[1]/dt;
-
-    double axN = (vxN-vxN_old)/dt;
-    double ayN = (vyN-vyN_old)/dt;
+    double aN[3];
+    for (int k = 0; k < 3; k++)
+    {
+        double vN = dB[k]/dt;
+        aN[k] = (vN-Rt[k].F[N])/dt;
+    }
 
     // stable for nu*dt/(h*h) <= 1/2
 
-    SolveTension(axN, ayN);
+    SolveTension(aN);
     std::vector<double> Tl = GridFunction::Derivative(T, h, 1);
 
-    std::vector<double> Xt2(N+1);
-    std::vector<double> Yt2(N+1);
     int last = (freeEnd && endMass == 0) ? N : N-1;
-    for (int i =1; i <= last; i++)
-    {
-        Xt2[i]= (Length/M)*(T[i]*X.D2[i]+Tl[i]*X.D1[i] + gamma*Xt.F[i]);
-        Yt2[i]=(Length/M)*(T[i]*Y.D2[i]+Tl[i]*Y.D1[i]+gamma*Yt.F[i])-g;
-    }
-
-    Xt2[0]=0;
-    Yt2[0]=0;
-    if (!freeEnd)
-    {
-        Xt2[N]=axN;
-        Yt2[N]=ayN;
-    }
-    else if (endMass > 0)
-    {
-        Xt2[N]=-T[N]*X.D1[N]/endMass;
-        Yt2[N]=-T[N]*Y.D1[N]/endMass-g;
-    }
-
     std::vector<double> zeros(N+1, 0.0);
 
-    Xt.Integrate(Xt2, zeros, dt, false);
-    Yt.Integrate(Yt2, zeros, dt, false);
-
-    std::vector<double> Xvisc(N+1, 0.0);
-    std::vector<double> Yvisc(N+1, 0.0);
-    for (int i = 1; i < N; i++)
+    for (int k = 0; k < 3; k++)
     {
-        Xvisc[i]=nu*(Xt.F[i+1]-2*Xt.F[i]+Xt.F[i-1])/(h*h);
-        Yvisc[i]=nu*(Yt.F[i+1]-2*Yt.F[i]+Yt.F[i-1])/(h*h);
-    }
-    Xt.Integrate(Xvisc, zeros, dt, false);
-    Yt.Integrate(Yvisc, zeros, dt, false);
-    Xt.CalculateDerivatives();
-    Yt.CalculateDerivatives();
+        double gk = (k == up) ? g : 0;
+        GridFunction& r = R[k];
+        GridFunction& v = Rt[k];
 
-    X.Integrate(Xt.F, zeros, dt);
-    Y.Integrate(Yt.F, zeros, dt);
+        std::vector<double> acc(N+1, 0.0);
+        for (int i =1; i <= last; i++)
+        {
+            acc[i]=(Length/M)*(T[i]*r.D2[i]+Tl[i]*r.D1[i]+gamma*v.F[i])-gk;
+        }
+
+        acc[0]=0;
+        if (!freeEnd)
+        {
+            acc[N]=aN[k];
+        }
+        else if (endMass > 0)
+        {
+            acc[N]=-T[N]*r.D1[N]/endMass-gk;
+        }
+
+        v.Integrate(acc, zeros, dt, false);
+
+        std::vector<double> visc(N+1, 0.0);
+        for (int i = 1; i < N; i++)
+        {
+            visc[i]=nu*(v.F[i+1]-2*v.F[i]+v.F[i-1])/(h*h);
+        }
+        v.Integrate(visc, zeros, dt, false);
+        v.CalculateDerivatives();
+
+        r.Integrate(v.F, zeros, dt);
+    }
 }
