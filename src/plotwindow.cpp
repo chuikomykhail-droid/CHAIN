@@ -26,9 +26,19 @@ namespace {
 struct Color { Uint8 r, g, b; };
 
 const Color kPalette[] = {
-    {31, 119, 180}, {214, 39, 40}, {44, 160, 44},
-    {255, 127, 14}, {148, 103, 189}, {140, 86, 75},
+    {58, 58, 58}, {107, 107, 107}, {169, 169, 169},
 };
+
+constexpr Color kInk{27, 27, 27};
+constexpr Color kGrid{236, 236, 236};
+constexpr Color kAxis{200, 200, 200};
+constexpr Color kFrame{90, 90, 90};
+constexpr Color kText{70, 70, 70};
+constexpr Color kRed{200, 35, 35};
+constexpr Color kWhite{255, 255, 255};
+constexpr float kSupportWidth = 72;
+constexpr float kHatch = 16;
+constexpr int   kHatchCount = 6;
 
 constexpr float kMarginLeft = 80, kMarginRight = 20, kMarginTop = 30, kMarginBottom = 40;
 constexpr float kPointRadius = 6;
@@ -164,6 +174,27 @@ void PlotWindow::setPoint(int id, Point p)
     changed_ = true;
 }
 
+void PlotWindow::setPointStyle(int id, PointStyle style)
+{
+    points_.at(id).style = style;
+}
+
+void PlotWindow::setAutoMotion(double amplitude, double k)
+{
+    autoAmp_ = amplitude;
+    autoK_ = k;
+}
+
+PointStyle PlotWindow::styleOf(size_t i) const
+{
+    const auto& h = points_[i];
+    if (h.style != PointStyle::Auto) return h.style;
+    if (h.draggable) return PointStyle::Handle;
+    for (size_t j = 0; j < i; ++j)
+        if (!points_[j].draggable && points_[j].style == PointStyle::Auto) return PointStyle::Hollow;
+    return PointStyle::Support;
+}
+
 bool PlotWindow::pointsChanged()
 {
     bool c = changed_;
@@ -230,11 +261,35 @@ bool PlotWindow::processEvents()
 
         case SDL_EVENT_KEY_DOWN:
             if (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_Q) return false;
+            if (e.key.key == SDLK_SPACE && !e.key.repeat) {
+                if (autoPoint_ >= 0) {
+                    autoPoint_ = -1;
+                } else {
+                    int id = lastDragged_;
+                    for (size_t i = 0; id < 0 && i < points_.size(); ++i)
+                        if (points_[i].draggable) id = (int)i;
+                    if (id >= 0) {
+                        autoPoint_ = id;
+                        autoOrigin_ = points_[id].p;
+                        autoStartNS_ = now;
+                        dragged_ = -1;
+                    }
+                }
+            }
+            if (autoPoint_ < 0) {
+                if (e.key.key == SDLK_UP)    autoAmp_ += 0.05;
+                if (e.key.key == SDLK_DOWN)  autoAmp_ = std::max(0.05, autoAmp_ - 0.05);
+                if (e.key.key == SDLK_RIGHT) autoK_ += 0.5;
+                if (e.key.key == SDLK_LEFT)  autoK_ = std::max(0.5, autoK_ - 0.5);
+            }
             break;
 
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            if (e.button.button == SDL_BUTTON_LEFT && vp.valid())
+            if (e.button.button == SDL_BUTTON_LEFT && vp.valid()) {
                 dragged_ = hitTest(vp, e.button.x, e.button.y);
+                if (dragged_ >= 0) lastDragged_ = dragged_;
+                if (dragged_ >= 0 && dragged_ == autoPoint_) autoPoint_ = -1;
+            }
             break;
 
         case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -259,6 +314,13 @@ bool PlotWindow::processEvents()
             break;
         }
     }
+
+    if (autoPoint_ >= 0) {
+        double t = (now - autoStartNS_) * 1e-9;
+        double x = autoOrigin_.x + autoAmp_ * (std::cos(autoK_ * t) - 1);
+        points_[autoPoint_].p = {std::clamp(x, xmin_, xmax_), autoOrigin_.y};
+        changed_ = true;
+    }
     return true;
 }
 
@@ -276,14 +338,23 @@ void PlotWindow::render()
 
         SDL_Rect clip{(int)vp.left, (int)vp.top, (int)vp.w + 1, (int)vp.h + 1};
         SDL_SetRenderClipRect(renderer_, &clip);
+        drawSupports(vp);
         drawCurves(vp);
         SDL_SetRenderClipRect(renderer_, nullptr);
 
         drawPoints(vp);
     }
 
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+    SDL_SetRenderDrawColor(renderer_, kInk.r, kInk.g, kInk.b, 255);
     SDL_RenderDebugText(renderer_, kMarginLeft, 10, title_.c_str());
+
+    if (autoPoint_ >= 0 && vp.valid()) {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "x = %.2f + %.2f (cos %.2f t - 1),  y = %.2f",
+                      autoOrigin_.x, autoAmp_, autoK_, autoOrigin_.y);
+        SDL_SetRenderDrawColor(renderer_, kText.r, kText.g, kText.b, 255);
+        SDL_RenderDebugText(renderer_, vp.left + vp.w - 8.0f * SDL_strlen(buf), 10, buf);
+    }
 
     SDL_RenderPresent(renderer_);  // с vsync ждёт следующего кадра
 }
@@ -297,28 +368,28 @@ void PlotWindow::drawGrid(const Viewport& vp)
 
     for (double gx = std::ceil(xmin_ / xs) * xs; gx <= xmax_ + xs * 1e-9; gx += xs) {
         float px = vp.sx(gx);
-        SDL_SetRenderDrawColor(renderer_, 230, 230, 230, 255);
+        SDL_SetRenderDrawColor(renderer_, kGrid.r, kGrid.g, kGrid.b, 255);
         SDL_RenderLine(renderer_, px, top, px, top + ph);
         formatTick(buf, sizeof buf, gx, xs);
-        SDL_SetRenderDrawColor(renderer_, 60, 60, 60, 255);
+        SDL_SetRenderDrawColor(renderer_, kText.r, kText.g, kText.b, 255);
         SDL_RenderDebugText(renderer_, px - 4.0f * SDL_strlen(buf), top + ph + 8, buf);
     }
     for (double gy = std::ceil(ymin_ / ys) * ys; gy <= ymax_ + ys * 1e-9; gy += ys) {
         float py = vp.sy(gy);
-        SDL_SetRenderDrawColor(renderer_, 230, 230, 230, 255);
+        SDL_SetRenderDrawColor(renderer_, kGrid.r, kGrid.g, kGrid.b, 255);
         SDL_RenderLine(renderer_, left, py, left + pw, py);
         formatTick(buf, sizeof buf, gy, ys);
-        SDL_SetRenderDrawColor(renderer_, 60, 60, 60, 255);
+        SDL_SetRenderDrawColor(renderer_, kText.r, kText.g, kText.b, 255);
         SDL_RenderDebugText(renderer_, left - 8 - 8.0f * SDL_strlen(buf), py - 4, buf);
     }
 
     // оси x=0, y=0
-    SDL_SetRenderDrawColor(renderer_, 150, 150, 150, 255);
+    SDL_SetRenderDrawColor(renderer_, kAxis.r, kAxis.g, kAxis.b, 255);
     if (ymin_ < 0 && ymax_ > 0) SDL_RenderLine(renderer_, left, vp.sy(0), left + pw, vp.sy(0));
     if (xmin_ < 0 && xmax_ > 0) SDL_RenderLine(renderer_, vp.sx(0), top, vp.sx(0), top + ph);
 
     // рамка
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+    SDL_SetRenderDrawColor(renderer_, kFrame.r, kFrame.g, kFrame.b, 255);
     SDL_FRect frame{left, top, pw, ph};
     SDL_RenderRect(renderer_, &frame);
 }
@@ -358,17 +429,43 @@ void PlotWindow::drawPoints(const Viewport& vp)
         float px = vp.sx(h.p.x), py = vp.sy(h.p.y);
         bool active = ((int)i == dragged_ || (int)i == hovered_);
 
-        if (h.draggable) {
-            fillCircle(renderer_, px, py, kPointRadius + (active ? 3.f : 1.5f), {0, 0, 0});
-            fillCircle(renderer_, px, py, kPointRadius + (active ? 1.5f : 0.f), {255, 140, 0});
-        } else {
-            fillCircle(renderer_, px, py, kPointRadius - 1, {40, 40, 40});
+        switch (styleOf(i)) {
+        case PointStyle::Handle:
+            fillCircle(renderer_, px, py, kPointRadius + (active ? 3.f : 1.5f), kInk);
+            fillCircle(renderer_, px, py, kPointRadius + (active ? 1.5f : 0.f), kRed);
+            break;
+        case PointStyle::Hollow:
+            fillCircle(renderer_, px, py, kPointRadius, kInk);
+            fillCircle(renderer_, px, py, kPointRadius - 2, kWhite);
+            break;
+        case PointStyle::Pin:
+            fillCircle(renderer_, px, py, 4.5f, kInk);
+            break;
+        default:
+            break;
         }
 
         if (active) {  // подпись с координатами
             std::snprintf(buf, sizeof buf, "(%.3g, %.3g)", h.p.x, h.p.y);
-            SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+            SDL_SetRenderDrawColor(renderer_, kInk.r, kInk.g, kInk.b, 255);
             SDL_RenderDebugText(renderer_, px + 12, py - 16, buf);
+        }
+    }
+}
+
+void PlotWindow::drawSupports(const Viewport& vp)
+{
+    for (size_t i = 0; i < points_.size(); ++i) {
+        if (styleOf(i) != PointStyle::Support) continue;
+        float px = vp.sx(points_[i].p.x), py = vp.sy(points_[i].p.y);
+        float x0 = px - kSupportWidth / 2;
+        SDL_FPoint base[2] = {{x0, py}, {x0 + kSupportWidth, py}};
+        drawThickPolyline(renderer_, base, 2, 2.5f, kInk);
+        float step = kSupportWidth / kHatchCount;
+        for (int k = 0; k < kHatchCount; ++k) {
+            float x = x0 + k * step;
+            SDL_FPoint hatch[2] = {{x, py}, {x + kHatch, py - kHatch}};
+            drawThickPolyline(renderer_, hatch, 2, 2.0f, kInk);
         }
     }
 }

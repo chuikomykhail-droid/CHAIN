@@ -8,6 +8,8 @@ struct SDL_Cursor;
 
 struct Point { double x = 0, y = 0; };
 
+enum class PointStyle { Auto, Support, Pin, Hollow, Handle };
+
 // Неблокирующее окно с графиком. Цикл кадров крутится снаружи (в main):
 //
 //     PlotWindow win("title", xmin, xmax, ymin, ymax);
@@ -46,6 +48,11 @@ public:
     int   addPoint(Point p, bool draggable = false);
     Point point(int id) const;
     void  setPoint(int id, Point p);
+    void  setPointStyle(int id, PointStyle style);
+    void  setAutoMotion(double amplitude, double k);
+    bool  autoMotionActive() const { return autoPoint_ >= 0; }
+    double autoAmplitude() const { return autoAmp_; }
+    double autoFrequency() const { return autoK_; }
     // true, если какую-то точку сдвинули с прошлого вызова (первый вызов — всегда true).
     bool  pointsChanged();
 
@@ -58,13 +65,15 @@ public:
 private:
     struct Viewport;
     struct Curve  { std::vector<double> X, Y; float width = 2.0f; };
-    struct Handle { Point p; bool draggable; };
+    struct Handle { Point p; bool draggable; PointStyle style = PointStyle::Auto; };
 
     Viewport viewport() const;
     int  hitTest(const Viewport& vp, float px, float py) const;
     void drawGrid(const Viewport& vp);
     void drawCurves(const Viewport& vp);
     void drawPoints(const Viewport& vp);
+    void drawSupports(const Viewport& vp);
+    PointStyle styleOf(size_t i) const;
 
     SDL_Window*   window_   = nullptr;
     SDL_Renderer* renderer_ = nullptr;
@@ -82,4 +91,11 @@ private:
 
     unsigned long long lastTicksNS_ = 0;   // время прошлого processEvents(), нс
     double dt_ = 0;
+
+    int    autoPoint_ = -1;
+    int    lastDragged_ = -1;
+    double autoAmp_ = 0.3;
+    double autoK_ = 6.283185307179586;
+    Point  autoOrigin_;
+    unsigned long long autoStartNS_ = 0;
 };
