@@ -236,7 +236,7 @@ void chainDemo5(int N, double Mass, double Length, double Bx, double By, double 
 
 void chainDemo6(int N, double Mass, double Length, int width, int height)
 {
-    constexpr double K=50;
+    constexpr double K=20;
 
     double A[3] = {0, 0, 0};
     double B[3] = {1.2, 0.5, 0};
