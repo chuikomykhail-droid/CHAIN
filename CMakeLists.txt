@@ -5,12 +5,25 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(CHAIN_BUILD_VIEWER "Build the SDL3 viewer (downloads SDL3)" ON)
 
+include(FetchContent)
+set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    Eigen3
+    URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(Eigen3)
+
 add_library(chain_core STATIC
     src/chain.cpp
+    src/Tridiagonals.cpp
     src/DE2solver.cpp
     src/gridFunction.cpp
 )
 target_include_directories(chain_core PUBLIC src)
+target_link_libraries(chain_core PUBLIC Eigen3::Eigen)
+
 if (MSVC)
     target_compile_options(chain_core PUBLIC /utf-8)
 endif()
