@@ -18,6 +18,7 @@ FetchContent_MakeAvailable(Eigen3)
 add_library(chain_core STATIC
     src/chain.cpp
     src/Tridiagonals.cpp
+    src/chainElement.cpp
     src/DE2solver.cpp
     src/gridFunction.cpp
 )
