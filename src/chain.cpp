@@ -22,6 +22,7 @@ Chain::Chain(double Length, int N, double M, ChainParams params)
     this->N = N;
     this->M = M;
     this->Length = Length;
+    this->method = params.method;
     h = Length / N;
     L.resize(N+1);
     for (int i=0; i<N+1; i++)
@@ -207,7 +208,8 @@ void Chain::SolveTension(const double aN[3])
     for (double Ti : T) Tmax = std::max(Tmax, std::abs(Ti));
 }
 
-void Chain::Update(const double dB[3], double dt)
+
+void Chain::UpdateFD(const double dB[3], double dt)
 {
     double aN[3];
     for (int k = 0; k < 3; k++)
@@ -258,4 +260,17 @@ void Chain::Update(const double dB[3], double dt)
 
         r.Integrate(v.F, zeros, dt);
     }
+}
+
+void Chain :: UpdateFEM(const double dB[3], double dt)
+{
+    
+}
+
+void Chain :: Update (const double dB[3], double dt)
+{
+    if (method == Method :: FiniteDifference)
+        UpdateFD(dB, dt);
+    else if (method == Method :: FEM)
+        UpdateFEM(dB, dt);
 }

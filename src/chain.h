@@ -3,6 +3,8 @@
 #include <vector>
 #include "gridFunction.h"
 
+enum class Method { FiniteDifference, FEM };
+
 struct ChainParams
 {
     double gamma = -2;
@@ -10,6 +12,7 @@ struct ChainParams
     double p = 20;
     double q = 10;
     bool viscousTension = false;
+    Method method=Method::FiniteDifference;
 };
 
 class Chain
@@ -49,6 +52,10 @@ private:
     double Tmax = 0;  
     bool freeEnd = false;
     double endMass = 0;
+    Method method = Method :: FiniteDifference;
 
     void SolveTension(const double aN[3]);
+
+    void UpdateFD(const double dB[3], double dt);
+    void UpdateFEM(const double dB[3], double dt);
 };
