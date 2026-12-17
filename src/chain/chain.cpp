@@ -4,7 +4,7 @@
 #include <array>
 #include <limits>
 #include <stdexcept>
-#include "DE2solver.h"
+#include "solvers/DE2solver.h"
 #include <iostream>>
 
 namespace {

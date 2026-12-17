@@ -1,8 +1,8 @@
 #include <iostream>
-#include "DE2solver.h"
-#include "plot.h"
-#include "plotwindow.h"
-#include "chain.h"
+#include "solvers/DE2solver.h"
+#include "viewer/plot.h"
+#include "viewer/plotwindow.h"
+#include "chain/chain.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>

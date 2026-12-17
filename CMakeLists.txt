@@ -16,11 +16,12 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Eigen3)
 
 add_library(chain_core STATIC
-    src/chain.cpp
-    src/Tridiagonals.cpp
-    src/chainElement.cpp
-    src/DE2solver.cpp
-    src/gridFunction.cpp
+    src/chain/chain.cpp
+    src/solvers/Tridiagonals.cpp
+    src/FEM/chainElement.cpp
+    src/FEM/chainFEM.cpp
+    src/solvers/DE2solver.cpp
+    src/chain/gridFunction.cpp
 )
 target_include_directories(chain_core PUBLIC src)
 target_link_libraries(chain_core PUBLIC Eigen3::Eigen)
@@ -47,8 +48,8 @@ if (CHAIN_BUILD_VIEWER)
 
     add_executable(chain
         src/main.cpp
-        src/plot.cpp
-        src/plotwindow.cpp
+        src/viewer/plot.cpp
+        src/viewer/plotwindow.cpp
     )
     target_link_libraries(chain PRIVATE chain_core SDL3::SDL3-static)
 endif()
