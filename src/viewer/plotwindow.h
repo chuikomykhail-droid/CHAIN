@@ -64,6 +64,8 @@ public:
     void setCurveColor(int index, unsigned char r, unsigned char g, unsigned char b);
     // Подпись в левом верхнем углу, цветом кривой index (только ASCII).
     void setLabel(int index, const std::string& text);
+    // Подсказка в правом верхнем углу, по строке на элемент (только ASCII).
+    void setHelp(const std::vector<std::string>& lines) { help_ = lines; }
 
     // true, если клавишу-букву ('A'..'Z') нажали с прошлого processEvents().
     bool keyPressed(char key) const { return keys_.find(key) != std::string::npos; }
@@ -84,6 +86,7 @@ private:
     void drawGrid(const Viewport& vp);
     void drawCurves(const Viewport& vp);
     void drawLabels(const Viewport& vp);
+    void drawHelp(const Viewport& vp);
     void drawPoints(const Viewport& vp);
     void drawSupports(const Viewport& vp);
     PointStyle styleOf(size_t i) const;
@@ -101,6 +104,7 @@ private:
     int  dragged_ = -1;   // id точки, которую сейчас тащат
     int  hovered_ = -1;   // id точки под курсором
     bool changed_ = true;
+    std::vector<std::string> help_;
     std::string keys_;    // буквы, нажатые за последний processEvents()
 
     unsigned long long lastTicksNS_ = 0;   // время прошлого processEvents(), нс

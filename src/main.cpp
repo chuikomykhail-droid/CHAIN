@@ -348,7 +348,8 @@ void chainDemo7(int N, double Mass, double Length, int width, int height)
     double A[3] = {0, 0, 0};
     double B[3] = {1.2, 0.5, 0};
 
-    PlotWindow win("E - FEM   D - FD   T - both   R - restart   Space - sine", -0.5, 2.5, -1.5, 1.5, width, height);
+    PlotWindow win("FEM vs FD", -0.5, 2.5, -1.5, 1.5, width, height);
+    win.setHelp({"E     FEM", "D     FD", "T     both", "R     restart", "Space sine", "Mouse drag B"});
     win.addPoint({A[0], A[1]});
     int Bp = win.addPoint({B[0], B[1]}, true);
     win.setCurveColor(0, 138, 28, 28);

@@ -365,6 +365,7 @@ void PlotWindow::render()
 
         drawPoints(vp);
         drawLabels(vp);
+        drawHelp(vp);
     }
 
     SDL_SetRenderDrawColor(renderer_, kInk.r, kInk.g, kInk.b, 255);
@@ -456,6 +457,22 @@ void PlotWindow::drawLabels(const Viewport& vp)
         SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, 255);
         SDL_RenderDebugText(renderer_, (vp.left + 12) / scale, y / scale, curves_[k].label.c_str());
         y += 24;
+    }
+    SDL_SetRenderScale(renderer_, 1, 1);
+}
+
+void PlotWindow::drawHelp(const Viewport& vp)
+{
+    constexpr float scale = 2;
+    size_t width = 0;
+    for (const auto& line : help_) width = std::max(width, line.size());
+    const float x = vp.left + vp.w - 12 - 8 * scale * width;
+    float y = vp.top + 12;
+    SDL_SetRenderScale(renderer_, scale, scale);
+    SDL_SetRenderDrawColor(renderer_, kText.r, kText.g, kText.b, 255);
+    for (const auto& line : help_) {
+        SDL_RenderDebugText(renderer_, x / scale, y / scale, line.c_str());
+        y += 22;
     }
     SDL_SetRenderScale(renderer_, 1, 1);
 }
