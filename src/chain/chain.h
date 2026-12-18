@@ -54,7 +54,10 @@ private:
     double endMass = 0;
     Method method = Method :: FiniteDifference;
 
+    std::vector<double> Te, Le;
+
     void SolveTension(const double aN[3]);
+    void RelaxFEM();
 
     void UpdateFD(const double dB[3], double dt);
     void UpdateFEM(const double dB[3], double dt);

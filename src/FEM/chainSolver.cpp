@@ -1,4 +1,4 @@
-#include "chainFEM.h"
+#include "chainSolver.h"
 #include <cmath>
 
 ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::vector<double>& T,
