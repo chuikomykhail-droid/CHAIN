@@ -4,9 +4,9 @@
 using namespace ChainFEM;
 
 ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::vector<double>& T,
-                const std::vector<double>& L, double ro, double g,
+                const std::vector<double>& L, const Material& m,
                 const std::vector<Vec2>& a, double da_dr, 
-                double gamma, double nu, double dv_dr, const std::vector<Vec2>& v)
+                double dv_dr, const std::vector<Vec2>& v)
 {
     size_t N = T.size();
     
@@ -20,8 +20,8 @@ ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::
    
     for (size_t n = 0; n < N; ++n)
     {
-        Mat5 J = ChainElement :: elementJacobian(r[n], r[n+1], T[n], L[n], ro, da_dr, gamma, nu, dv_dr);
-        Vec5 eF = ChainElement :: elementResidual(r[n], r[n+1], T[n], L[n], ro, g, a[n], a[n+1], gamma, nu, v[n], v[n+1]);
+        Mat5 J = ChainElement :: elementJacobian(r[n], r[n+1], T[n], L[n], m, da_dr, dv_dr);
+        Vec5 eF = ChainElement :: elementResidual(r[n], r[n+1], T[n], L[n], m, a[n], a[n+1], v[n], v[n+1]);
 
         B[n] += J.block<3,3>(2,2);
         F[n] -= eF.tail(3);
@@ -54,8 +54,8 @@ static double norm (const std::vector<Vec3>& V)
 } 
 
 bool ChainFEM :: solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_forecast,  std::vector<double>& T,
-                const std::vector<double>& L, double ro, double g, double da_dr, 
-                double gamma, double nu, double dv_dr, const std::vector<Vec2>& r_old)
+                const std::vector<double>& L, const Material& m, double da_dr, 
+                double dv_dr, const std::vector<Vec2>& r_old)
 {
     size_t N = T.size();
 
@@ -70,7 +70,7 @@ bool ChainFEM :: solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_fo
             v[n] = (r[n]-r_old[n]) * dv_dr;
         }
         
-        System S = assemble(r, T, L, ro, g, a, da_dr, gamma, nu, dv_dr, v);
+        System S = assemble(r, T, L, m, a, da_dr, dv_dr, v);
         std::vector<Vec3> delta = solve_tridiagonals_blocks(S.A, std::move(S.B), S.C, std::move(S.F));
 
         for (size_t n =0; n < N; ++n)
@@ -88,7 +88,7 @@ bool ChainFEM :: solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_fo
 
 
 bool ChainFEM :: solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
-                     const std::vector<double>& L, double ro, double g)
+                     const std::vector<double>& L, const Material& m)
 {
-    return solve (r, r, T, L, ro, g, 0, 0,0,0, r);
+    return solve (r, r, T, L, m, 0, 0, r);
 }

@@ -56,12 +56,12 @@ Mat4 ChainElement :: viscosityMatrix(double nu, double ro, double l)
 }
 
  Mat5 ChainElement :: elementJacobian (const Vec2& r1, const Vec2& r2, double T, double l,  
-                        double ro, double da_dr, double gamma, double nu, double dv_dr)
+                        const Material& m, double da_dr, double dv_dr)
  {
     Mat5 J = Mat5 :: Zero();
-    Mat4 M = massMatrix(ro, l) * da_dr;
+    Mat4 M = massMatrix(m.ro, l) * da_dr;
     M += geometricStifness(T, l);
-    M+= ( dragMatrix(gamma, l)+  viscosityMatrix(nu, ro, l) ) * dv_dr;
+    M+= ( dragMatrix(m.gamma, l)+  viscosityMatrix(m.nu, m.ro, l) ) * dv_dr;
 
     J.block<2,2>(0,0) += M.block<2,2>(0,0);
     J.block<2,2>(0,3) += M.block<2,2>(0,2);
@@ -88,18 +88,18 @@ Mat4 ChainElement :: viscosityMatrix(double nu, double ro, double l)
  }
 
 Vec5 ChainElement :: elementResidual(const Vec2& r1, const Vec2& r2, double T, double l,
-                     double ro, double g, const Vec2& a1, const Vec2& a2,
-                    double gamma, double nu, const Vec2& v1, const Vec2& v2)
+                     const Material& m, const Vec2& a1, const Vec2& a2,
+                    const Vec2& v1, const Vec2& v2)
 {
     Vec4 a, v;
     a << a1, a2;
     v << v1, v2;
 
     Vec4 F = Vec4 :: Zero();
-    F[1] = F[3] = 0.5 * ro * g * l;
-    F += ChainElement :: massMatrix(ro, l) * a;
+    F[1] = F[3] = 0.5 * m.ro * m.g * l;
+    F += ChainElement :: massMatrix(m.ro, l) * a;
     F += ChainElement :: internalForce(r1, r2, T, l);
-    F += ( ChainElement :: dragMatrix(gamma, l)+ ChainElement :: viscosityMatrix(nu, ro, l) ) * v;
+    F += ( ChainElement :: dragMatrix(m.gamma, l)+ ChainElement :: viscosityMatrix(m.nu, m.ro, l) ) * v;
 
     Vec5 F0F = Vec5 :: Zero();
     F0F.head<2>( ) = F.head<2>();

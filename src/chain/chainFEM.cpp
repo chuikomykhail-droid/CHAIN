@@ -41,8 +41,10 @@ void Chain::RelaxFEM()
     Le.assign(N, h);
     Te.assign(N, 0.5 * M * g);
 
+    Material m{M / Length, g, gamma, nu};
+
     std::vector<Vec2> r = NodesToVec(R);
-    if (!ChainFEM::solveStatic(r, Te, Le, M / Length, g))
+    if (!ChainFEM::solveStatic(r, Te, Le, m))
         std :: cout << "FFFF static";
 
     VecToNodes(r, R);
@@ -52,6 +54,8 @@ void Chain::RelaxFEM()
 
 void Chain :: UpdateFEM(const double dB[3], double dt)
 {
+    Material m{M / Length, g, gamma, nu};
+
     std :: vector<Vec2> r = NodesToVec(R);
     std :: vector<Vec2> r_old = r;
     std :: vector<Vec2> v_old = NodesToVec(Rt);
@@ -64,7 +68,7 @@ void Chain :: UpdateFEM(const double dB[3], double dt)
     std :: vector<Vec2> r_iner_forecast = r;
     r[N] = r_old[N] + Vec2(dB[0], dB[up]);
 
-    if (!ChainFEM :: solve(r, r_iner_forecast, Te, Le, M/Length, g, 1/(dt*dt), gamma, nu, 1/dt, r_old))
+    if (!ChainFEM :: solve(r, r_iner_forecast, Te, Le, m, 1/(dt*dt), 1/dt, r_old))
         std :: cout << "FFFF dynamic";
 
     std :: vector<Vec2> v (N+1);

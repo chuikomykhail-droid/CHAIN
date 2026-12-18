@@ -7,6 +7,8 @@ using Mat4 = Eigen::Matrix4d;
 using Mat5 = Eigen::Matrix<double, 5, 5>;
 using Vec5 = Eigen::Matrix<double, 5, 1>;
 
+struct Material { double ro, g, gamma, nu; };
+
 namespace ChainElement
 {
     Mat4 massMatrix(double ro, double l);
@@ -20,8 +22,8 @@ namespace ChainElement
     Mat4 viscosityMatrix(double nu, double ro, double l);
 
     Mat5 elementJacobian (const Vec2& r1, const Vec2& r2, double T, double l,  
-                        double ro, double da_dr, double gamma, double nu, double dv_dr);
+                        const Material& m, double da_dr, double dv_dr);
      Vec5 elementResidual(const Vec2& r1, const Vec2& r2, double T, double l,
-                     double ro, double g, const Vec2& a1, const Vec2& a2,
-                    double gamma, double nu, const Vec2& v1, const Vec2& v2);
+                     const Material& m, const Vec2& a1, const Vec2& a2,
+                    const Vec2& v1, const Vec2& v2);
 }
