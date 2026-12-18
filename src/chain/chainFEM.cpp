@@ -42,7 +42,6 @@ void Chain::RelaxFEM()
     Le = lengths;
     Te = tension;
 
-    // Узловое T нужно Tension(), бенчу и StableDt: среднее двух соседних отрезков
     T[0] = Te[0];
     T[N] = Te[N-1];
     for (int i = 1; i < N; ++i)

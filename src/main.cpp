@@ -245,7 +245,7 @@ void chainDemo6(int N, double Mass, double Length, int width, int height)
     win.addPoint({A[0], A[1]});
     int Bp = win.addPoint({B[0], B[1]}, true);
 
-    Chain chain(Length, N, Mass, {.gamma = -2.8, .nu=0.003, .method = Method :: FiniteDifference});
+    Chain chain(Length, N, Mass, {.gamma = -2.8, .nu=0.003, .method = Method :: FEM});
     chain.SetCatenary(A, B);
 
     double v0[2]={0,0};
