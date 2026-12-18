@@ -62,5 +62,5 @@ private:
     void RelaxFEM();
 
     void UpdateFD(const double dB[3], double dt);
-    void UpdateFEM(const double dB[3], double dt);
+    void UpdateFEM(const double dB[3], double dt, int depth=0);
 };

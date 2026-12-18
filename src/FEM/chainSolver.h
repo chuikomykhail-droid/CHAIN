@@ -8,7 +8,7 @@
 
 namespace ChainFEM
 {
-    inline constexpr double eps = 1e-10;
+    inline constexpr double eps = 1e-7;
     inline constexpr int maxIterations = 50;
 
     struct System
