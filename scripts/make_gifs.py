@@ -38,8 +38,9 @@ def grab(fig):
     return Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())
 
 
-def write_gif(images, name):
-    images = [im.convert("L").convert("RGB") for im in images]
+def write_gif(images, name, color=False):
+    if not color:
+        images = [im.convert("L").convert("RGB") for im in images]
     palette = images[len(images) // 2].quantize(colors=32, method=Image.Quantize.MEDIANCUT)
     seq = [im.quantize(palette=palette, dither=Image.Dither.NONE) for im in images]
     path = ctx.out / f"{name}.gif"
@@ -259,6 +260,67 @@ def gif_freefall():
     chain_gif("freefall", t, X, Y, "End B released (half speed)", size=(4.0, 3.1), extra=extra, fade=0.6)
 
 
+def compare(name, t, x, y, duration, title, slow, ref_dt, start=0.0, digits=1, stamp=True, fade=0.0, fd_lw=1.4):
+    runs = [("ref", "FEM, $N=800$, fine step", dict(color=ps.FAINT, lw=6.5, zorder=2),
+             dict(method="fem", N=800, dt=ref_dt, adaptive=0)),
+            ("fd", "FD, $N=200$", dict(color=ps.ACCENT, lw=fd_lw, zorder=3), dict(method="fd", N=200)),
+            ("fem", "FEM, $N=200$", dict(color=ps.INK, lw=1.4, zorder=4),
+             dict(method="fem", N=200, dt=1 / 960, adaptive=0))]
+    data = [path_frames(f"{name}_{run}", t, x, y, duration, nu=0.003, gamma=-2.8, framedt=1 / (slow * FPS), **kw)
+            for run, _, _, kw in runs]
+    n = min(len(d[0]) for d in data)
+    first = int(round(start * slow * FPS))
+    size = (4.0, 3.1)
+    fig = plt.figure(figsize=size, dpi=DPI)
+    top = 1 - 0.3 / size[1]
+    ax = fig.add_axes([0.01, 0.01, 0.98, top - 0.01])
+    bare(ax)
+    xl, yl = limits(np.concatenate([d[1][first:n].ravel() for d in data]),
+                    np.concatenate([d[2][first:n].ravel() for d in data]), 0.98 * size[0] / ((top - 0.01) * size[1]))
+    ax.set_xlim(*xl)
+    ax.set_ylim(*yl)
+    ceiling(ax, 0, 0, 0.3)
+    ax.plot(x, y, color=ps.FAINT, lw=0.8, zorder=0)
+    lines = [ax.plot([], [], solid_capstyle="round", solid_joinstyle="round", label=label, **style)[0]
+             for _, label, style, _ in runs]
+    tip, = ax.plot([], [], "o", mfc="white", mec=ps.INK, ms=5, mew=1.0, zorder=5)
+    fig.text(0.5, top + 0.02, title, ha="center", va="bottom", fontsize=9.5)
+    ax.legend(loc="upper left", fontsize=8, borderaxespad=0.2)
+    label = ax.text(0.02, 0.03, "", transform=ax.transAxes, fontsize=8.5, color=ps.GREY)
+    errs = [ax.text(0.98, yy, "", transform=ax.transAxes, fontsize=8.5, color=color, ha="right")
+            for yy, color in ((0.08, ps.ACCENT), (0.03, ps.INK))]
+    images = []
+    for i in range(first, n):
+        for line, d in zip(lines, data):
+            line.set_data(d[1][i], d[2][i])
+        tip.set_data([data[0][1][i][-1]], [data[0][2][i][-1]])
+        if stamp:
+            label.set_text(f"$t = {data[0][0][i]:.2f}$ s")
+        for err, method, d in zip(errs, ("FD", "FEM"), data[1:]):
+            stretch = np.hypot(np.diff(d[1][i]), np.diff(d[2][i])).sum() / 2.0 - 1
+            err.set_text(rf"{method} length error: ${abs(100 * stretch):.{digits}f}\,\%$")
+        images.append(grab(fig))
+    m = int(fade * FPS)
+    for j in range(m):
+        images[j - m] = Image.blend(images[j - m], images[0], (j + 1) / (m + 1))
+    plt.close(fig)
+    write_gif(images, name, color=True)
+
+
+def gif_loop():
+    t = np.arange(0, 2.0, 0.001)
+    s = np.clip((t - 0.1) / 0.6, 0, 1)
+    a = 2 * np.pi * s * s * (3 - 2 * s)
+    compare("loop", t, 0.85 + 0.35 * np.cos(a), 0.5 + 0.35 * np.sin(a), 1.5, "Fast loop of end B (1/6 speed)",
+            slow=6, ref_dt=1 / 15360, fade=0.6)
+
+
+def gif_sine():
+    t = np.arange(0, 6.5, 0.001)
+    compare("sine", t, 0.9 + 0.3 * np.cos(2 * np.pi * t), 0.5 + 0 * t, 5.99,
+            r"$x_B = 0.9 + 0.3\,\cos 2\pi t$ (1/3 speed)", slow=3, ref_dt=1 / 3840, start=5.0, digits=2, stamp=False, fd_lw=3.2)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe")
@@ -275,7 +337,7 @@ def main():
     ctx.out.mkdir(parents=True, exist_ok=True)
     ps.apply()
     gifs = dict(cursor=gif_cursor, vertical=gif_vertical, horizontal=gif_horizontal, circle=gif_circle,
-                eight=gif_eight, freefall=gif_freefall, modes=gif_modes)
+                eight=gif_eight, freefall=gif_freefall, modes=gif_modes, loop=gif_loop, sine=gif_sine)
     for name in (a.only.split(",") if a.only else list(gifs)):
         gifs[name]()
 

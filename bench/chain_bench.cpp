@@ -31,6 +31,7 @@ scenarios:
 options (defaults in brackets):
   --N 200          grid intervals          --length 2      chain length, m
   --mass 1         chain mass, kg          --duration 10   simulated time, s
+  --method fd      fd = finite differences, fem = finite elements
   --gamma 0        air drag (<0)           --nu 0          viscosity along the chain
   --p 20 --q 10    Baumgarte coefficients
   --vterm 0        1 = viscous term rho*nu*(r_l . r_tlll) in the tension equation
@@ -335,7 +336,8 @@ int main(int argc, char** argv)
 
     ChainParams prm{.gamma = o.num("gamma", 0), .nu = o.num("nu", 0),
                     .p = o.num("p", 20), .q = o.num("q", 10),
-                                  .viscousTension = o.num("vterm", 0) != 0};
+                                  .viscousTension = o.num("vterm", 0) != 0,
+                    .method = o.str("method", "fd") == "fem" ? Method::FEM : Method::FiniteDifference};
     Chain c(length, N, mass, prm);
 
     double A[3] = {0, 0, 0}, B[3] = {o.num("bx", 1.2), o.num("by", 0.5), 0};
