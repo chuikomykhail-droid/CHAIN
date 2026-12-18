@@ -56,6 +56,8 @@ private:
 
     std::vector<double> Te, Le;
 
+    void ConvertTL();
+
     void SolveTension(const double aN[3]);
     void RelaxFEM();
 

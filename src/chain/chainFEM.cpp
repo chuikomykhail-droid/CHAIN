@@ -27,6 +27,15 @@ static void VecToNodes(const std::vector<Vec2>& r, std::array<GridFunction, 3>& 
     R[up].CalculateDerivatives();
 }
 
+void  Chain::ConvertTL()
+{
+    T[0] = Te[0];
+    T[N] = Te[N-1];
+    for (int i = 1; i < N; ++i)
+        T[i] = 0.5 * (Te[i-1] + Te[i]);
+    Tmax = *std::max_element(T.begin(), T.end());
+}
+
 void Chain::RelaxFEM()
 {
     Le.assign(N, h);
@@ -38,11 +47,7 @@ void Chain::RelaxFEM()
 
     VecToNodes(r, R);
 
-    T[0] = Te[0];
-    T[N] = Te[N-1];
-    for (int i = 1; i < N; ++i)
-        T[i] = 0.5 * (Te[i-1] + Te[i]);
-    Tmax = *std::max_element(T.begin(), T.end());
+    ConvertTL();
 }
 
 void Chain :: UpdateFEM(const double dB[3], double dt)
@@ -59,7 +64,7 @@ void Chain :: UpdateFEM(const double dB[3], double dt)
     std :: vector<Vec2> r_iner_forecast = r;
     r[N] = r_old[N] + Vec2(dB[0], dB[up]);
 
-    if (!ChainFEM :: solve(r, r_iner_forecast, Te, Le, M/Length, g, 1/(dt*dt)))
+    if (!ChainFEM :: solve(r, r_iner_forecast, Te, Le, M/Length, g, 1/(dt*dt), gamma, nu, 1/dt, r_old))
         std :: cout << "FFFF dynamic";
 
     std :: vector<Vec2> v (N+1);
@@ -71,9 +76,5 @@ void Chain :: UpdateFEM(const double dB[3], double dt)
     VecToNodes(r,R);
     VecToNodes(v,Rt);
 
-    T[0] = Te[0];
-    T[N] = Te[N-1];
-    for (int i = 1; i < N; ++i)
-        T[i] = 0.5 * (Te[i-1] + Te[i]);
-    Tmax = *std::max_element(T.begin(), T.end());
+    ConvertTL();
 }

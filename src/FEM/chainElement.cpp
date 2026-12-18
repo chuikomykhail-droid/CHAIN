@@ -35,11 +35,34 @@ Vec4 ChainElement :: constraintGradient(const Vec2& r1, const Vec2& r2, double l
     return -1 / l * Vec4 (r2[0]-r1[0], r2[1]-r1[1], r1[0]-r2[0], r1[1]-r2[1]);
 }
 
- Mat5 ChainElement :: elementJacobian (const Vec2& r1, const Vec2& r2, double T, double l, double ro, double da_dr)
+Mat4 ChainElement :: dragMatrix(double gamma, double l)
+{
+    Mat4 M;
+    M << 2,  0, 1,  0,
+      0,  2,  0, 1,
+     1,  0,  2,  0,
+      0, 1,  0, 2;
+    return -gamma*l / 6 * M;
+}
+
+Mat4 ChainElement :: viscosityMatrix(double nu, double ro, double l)
+{
+     Mat4 M;
+    M << 1,  0, -1,  0,
+      0,  1,  0, -1,
+     -1,  0,  1,  0,
+      0, -1,  0,  1;
+    return ro*nu / l * M;
+}
+
+ Mat5 ChainElement :: elementJacobian (const Vec2& r1, const Vec2& r2, double T, double l,  
+                        double ro, double da_dr, double gamma, double nu, double dv_dr)
  {
     Mat5 J = Mat5 :: Zero();
-    Mat4 M = massMatrix(ro, l) * da_dr + geometricStifness(T, l);
-   
+    Mat4 M = massMatrix(ro, l) * da_dr;
+    M += geometricStifness(T, l);
+    M+= ( dragMatrix(gamma, l)+  viscosityMatrix(nu, ro, l) ) * dv_dr;
+
     J.block<2,2>(0,0) += M.block<2,2>(0,0);
     J.block<2,2>(0,3) += M.block<2,2>(0,2);
     J.block<2,2>(3,0) += M.block<2,2>(2,0);
@@ -65,15 +88,18 @@ Vec4 ChainElement :: constraintGradient(const Vec2& r1, const Vec2& r2, double l
  }
 
 Vec5 ChainElement :: elementResidual(const Vec2& r1, const Vec2& r2, double T, double l,
-                     double ro, double g, const Vec2& a1, const Vec2& a2)
+                     double ro, double g, const Vec2& a1, const Vec2& a2,
+                    double gamma, double nu, const Vec2& v1, const Vec2& v2)
 {
-    Vec4 a;
+    Vec4 a, v;
     a << a1, a2;
+    v << v1, v2;
 
     Vec4 F = Vec4 :: Zero();
     F[1] = F[3] = 0.5 * ro * g * l;
     F += ChainElement :: massMatrix(ro, l) * a;
     F += ChainElement :: internalForce(r1, r2, T, l);
+    F += ( ChainElement :: dragMatrix(gamma, l)+ ChainElement :: viscosityMatrix(nu, ro, l) ) * v;
 
     Vec5 F0F = Vec5 :: Zero();
     F0F.head<2>( ) = F.head<2>();

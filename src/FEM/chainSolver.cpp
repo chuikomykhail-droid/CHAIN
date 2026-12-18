@@ -5,7 +5,8 @@ using namespace ChainFEM;
 
 ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::vector<double>& T,
                 const std::vector<double>& L, double ro, double g,
-                const std::vector<Vec2>& a, double da_dr)
+                const std::vector<Vec2>& a, double da_dr, 
+                double gamma, double nu, double dv_dr, const std::vector<Vec2>& v)
 {
     size_t N = T.size();
     
@@ -19,8 +20,8 @@ ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::
    
     for (size_t n = 0; n < N; ++n)
     {
-        Mat5 J = ChainElement :: elementJacobian(r[n], r[n+1], T[n], L[n], ro, da_dr);
-        Vec5 eF = ChainElement :: elementResidual(r[n], r[n+1], T[n], L[n], ro, g, a[n], a[n+1]);
+        Mat5 J = ChainElement :: elementJacobian(r[n], r[n+1], T[n], L[n], ro, da_dr, gamma, nu, dv_dr);
+        Vec5 eF = ChainElement :: elementResidual(r[n], r[n+1], T[n], L[n], ro, g, a[n], a[n+1], gamma, nu, v[n], v[n+1]);
 
         B[n] += J.block<3,3>(2,2);
         F[n] -= eF.tail(3);
@@ -52,16 +53,24 @@ static double norm (const std::vector<Vec3>& V)
     return std::sqrt(n2);
 } 
 
-bool ChainFEM :: solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
-                     const std::vector<double>& L, double ro, double g)
+bool ChainFEM :: solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_forecast,  std::vector<double>& T,
+                const std::vector<double>& L, double ro, double g, double da_dr, 
+                double gamma, double nu, double dv_dr, const std::vector<Vec2>& r_old)
 {
     size_t N = T.size();
 
     std::vector<Vec2> a(N+1, Vec2 :: Zero());
+    std::vector<Vec2> v(N+1, Vec2 :: Zero());
 
     for (int i =0; i<ChainFEM :: maxIterations; ++i)
     {
-        System S = assemble(r, T, L, ro, g, a, 0);
+        for (size_t n = 0; n<N+1; ++n)
+        {
+            a[n] = (r[n]-r_iner_forecast[n]) * da_dr;
+            v[n] = (r[n]-r_old[n]) * dv_dr;
+        }
+        
+        System S = assemble(r, T, L, ro, g, a, da_dr, gamma, nu, dv_dr, v);
         std::vector<Vec3> delta = solve_tridiagonals_blocks(S.A, std::move(S.B), S.C, std::move(S.F));
 
         for (size_t n =0; n < N; ++n)
@@ -78,32 +87,8 @@ bool ChainFEM :: solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
 }
 
 
-bool ChainFEM :: solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_forecast,  std::vector<double>& T,
-                const std::vector<double>& L, double ro, double g, double da_dr)
+bool ChainFEM :: solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
+                     const std::vector<double>& L, double ro, double g)
 {
-    size_t N = T.size();
-
-    std::vector<Vec2> a(N+1, Vec2 :: Zero());
-
-    for (int i =0; i<ChainFEM :: maxIterations; ++i)
-    {
-        for (size_t n = 0; n<N+1; ++n)
-        {
-            a[n] = (r[n]-r_iner_forecast[n]) * da_dr;
-        }
-        
-        System S = assemble(r, T, L, ro, g, a, da_dr);
-        std::vector<Vec3> delta = solve_tridiagonals_blocks(S.A, std::move(S.B), S.C, std::move(S.F));
-
-        for (size_t n =0; n < N; ++n)
-        {
-            T[n] += delta[n][0];
-            r[n+1] += delta[n].tail(2);
-        }
-
-        if (norm(delta) < ChainFEM :: eps)
-                return true;
-    }   
-    
-    return false;
+    return solve (r, r, T, L, ro, g, 0, 0,0,0, r);
 }
