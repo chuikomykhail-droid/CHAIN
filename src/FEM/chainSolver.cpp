@@ -1,6 +1,8 @@
 #include "chainSolver.h"
 #include <cmath>
 
+using namespace ChainFEM;
+
 ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::vector<double>& T,
                 const std::vector<double>& L, double ro, double g,
                 const std::vector<Vec2>& a, double da_dr)
@@ -60,6 +62,37 @@ bool ChainFEM :: solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
     for (int i =0; i<ChainFEM :: maxIterations; ++i)
     {
         System S = assemble(r, T, L, ro, g, a, 0);
+        std::vector<Vec3> delta = solve_tridiagonals_blocks(S.A, std::move(S.B), S.C, std::move(S.F));
+
+        for (size_t n =0; n < N; ++n)
+        {
+            T[n] += delta[n][0];
+            r[n+1] += delta[n].tail(2);
+        }
+
+        if (norm(delta) < ChainFEM :: eps)
+                return true;
+    }   
+    
+    return false;
+}
+
+
+bool ChainFEM :: solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_forecast,  std::vector<double>& T,
+                const std::vector<double>& L, double ro, double g, double da_dr)
+{
+    size_t N = T.size();
+
+    std::vector<Vec2> a(N+1, Vec2 :: Zero());
+
+    for (int i =0; i<ChainFEM :: maxIterations; ++i)
+    {
+        for (size_t n = 0; n<N+1; ++n)
+        {
+            a[n] = (r[n]-r_iner_forecast[n]) * da_dr;
+        }
+        
+        System S = assemble(r, T, L, ro, g, a, da_dr);
         std::vector<Vec3> delta = solve_tridiagonals_blocks(S.A, std::move(S.B), S.C, std::move(S.F));
 
         for (size_t n =0; n < N; ++n)

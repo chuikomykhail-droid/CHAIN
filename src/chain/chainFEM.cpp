@@ -6,8 +6,6 @@
 #include <vector>
 #include "FEM/chainSolver.h"
 
-// FEM method: copying positions to and from the solver, statics, time step
-
 using namespace ChainConstants;
 
 static std::vector<Vec2> NodesToVec(const std::array<GridFunction, 3>& R)
@@ -31,16 +29,14 @@ static void VecToNodes(const std::vector<Vec2>& r, std::array<GridFunction, 3>& 
 
 void Chain::RelaxFEM()
 {
-    std::vector<double> lengths(N, h);            
-    std::vector<double> tension(N, 0.5 * M * g); 
+    Le.assign(N, h);
+    Te.assign(N, 0.5 * M * g);
 
     std::vector<Vec2> r = NodesToVec(R);
-    if (!ChainFEM::solveStatic(r, tension, lengths, M / Length, g))
-        std :: cout << "FFFF";
+    if (!ChainFEM::solveStatic(r, Te, Le, M / Length, g))
+        std :: cout << "FFFF static";
 
     VecToNodes(r, R);
-    Le = lengths;
-    Te = tension;
 
     T[0] = Te[0];
     T[N] = Te[N-1];
@@ -51,5 +47,33 @@ void Chain::RelaxFEM()
 
 void Chain :: UpdateFEM(const double dB[3], double dt)
 {
-    
+    std :: vector<Vec2> r = NodesToVec(R);
+    std :: vector<Vec2> r_old = r;
+    std :: vector<Vec2> v_old = NodesToVec(Rt);
+
+    for (int n =0; n<N+1; ++n)
+    {
+        r[n]+= v_old[n] * dt;
+    }
+
+    std :: vector<Vec2> r_iner_forecast = r;
+    r[N] = r_old[N] + Vec2(dB[0], dB[up]);
+
+    if (!ChainFEM :: solve(r, r_iner_forecast, Te, Le, M/Length, g, 1/(dt*dt)))
+        std :: cout << "FFFF dynamic";
+
+    std :: vector<Vec2> v (N+1);
+    for (int n =0; n<N+1; ++n)
+    {
+        v[n] = (r[n]-r_old[n]) / dt;
+    }
+
+    VecToNodes(r,R);
+    VecToNodes(v,Rt);
+
+    T[0] = Te[0];
+    T[N] = Te[N-1];
+    for (int i = 1; i < N; ++i)
+        T[i] = 0.5 * (Te[i-1] + Te[i]);
+    Tmax = *std::max_element(T.begin(), T.end());
 }

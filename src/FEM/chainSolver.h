@@ -24,4 +24,7 @@ namespace ChainFEM
     bool solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
                      const std::vector<double>& L, double ro, double g);
 
+    bool solve (std::vector<Vec2>& r, const std::vector<Vec2>& r_iner_forecast,  std::vector<double>& T,
+                const std::vector<double>& L, double ro, double g, double da_dr);
+
 }
