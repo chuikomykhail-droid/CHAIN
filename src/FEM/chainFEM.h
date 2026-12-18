@@ -8,6 +8,9 @@
 
 namespace ChainFEM
 {
+    inline constexpr double eps = 1e-10;
+    inline constexpr int maxIterations = 50;
+
     struct System
     { 
         std::vector<Mat3> A, B, C; 

@@ -1,4 +1,5 @@
 #include "chainFEM.h"
+#include <cmath>
 
 ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::vector<double>& T,
                 const std::vector<double>& L, double ro, double g,
@@ -36,6 +37,40 @@ ChainFEM :: System  ChainFEM :: assemble(const std::vector<Vec2>& r, const std::
     F[N-1].tail(2) << 0,0;
 
     return System{A,B,C,F};
+}
 
+static double norm (const std::vector<Vec3>& V)
+{
+    double n2=0;
+    for (auto &v : V)
+    {
+        n2 += v.squaredNorm();
+    }
 
+    return std::sqrt(n2);
+} 
+
+bool ChainFEM :: solveStatic(std::vector<Vec2>& r, std::vector<double>& T,
+                     const std::vector<double>& L, double ro, double g)
+{
+    size_t N = T.size();
+
+    std::vector<Vec2> a(N+1, Vec2 :: Zero());
+
+    for (int i =0; i<ChainFEM :: maxIterations; ++i)
+    {
+        System S = assemble(r, T, L, ro, g, a, 0);
+        std::vector<Vec3> delta = solve_tridiagonals_blocks(S.A, std::move(S.B), S.C, std::move(S.F));
+
+        for (size_t n =0; n < N; ++n)
+        {
+            T[n] += delta[n][0];
+            r[n+1] += delta[n].tail(2);
+        }
+
+        if (norm(delta) < ChainFEM :: eps)
+                return true;
+    }   
+    
+    return false;
 }
