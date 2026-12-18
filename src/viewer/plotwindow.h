@@ -61,16 +61,29 @@ public:
     void setCurve(int index, const std::vector<double>& X, const std::vector<double>& Y,
                   float width = 2.0f);
     void clearCurves();
+    void setCurveColor(int index, unsigned char r, unsigned char g, unsigned char b);
+    // Подпись в левом верхнем углу, цветом кривой index (только ASCII).
+    void setLabel(int index, const std::string& text);
+
+    // true, если клавишу-букву ('A'..'Z') нажали с прошлого processEvents().
+    bool keyPressed(char key) const { return keys_.find(key) != std::string::npos; }
 
 private:
     struct Viewport;
-    struct Curve  { std::vector<double> X, Y; float width = 2.0f; };
+    struct Curve  {
+        std::vector<double> X, Y;
+        float width = 2.0f;
+        bool colored = false;
+        unsigned char r = 0, g = 0, b = 0;
+        std::string label;
+    };
     struct Handle { Point p; bool draggable; PointStyle style = PointStyle::Auto; };
 
     Viewport viewport() const;
     int  hitTest(const Viewport& vp, float px, float py) const;
     void drawGrid(const Viewport& vp);
     void drawCurves(const Viewport& vp);
+    void drawLabels(const Viewport& vp);
     void drawPoints(const Viewport& vp);
     void drawSupports(const Viewport& vp);
     PointStyle styleOf(size_t i) const;
@@ -88,6 +101,7 @@ private:
     int  dragged_ = -1;   // id точки, которую сейчас тащат
     int  hovered_ = -1;   // id точки под курсором
     bool changed_ = true;
+    std::string keys_;    // буквы, нажатые за последний processEvents()
 
     unsigned long long lastTicksNS_ = 0;   // время прошлого processEvents(), нс
     double dt_ = 0;

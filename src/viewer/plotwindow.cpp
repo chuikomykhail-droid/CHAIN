@@ -216,6 +216,22 @@ void PlotWindow::setCurve(int index, const std::vector<double>& X, const std::ve
 
 void PlotWindow::clearCurves() { curves_.clear(); }
 
+void PlotWindow::setCurveColor(int index, unsigned char r, unsigned char g, unsigned char b)
+{
+    if (index < 0) throw std::invalid_argument("PlotWindow::setCurveColor: negative index");
+    if ((size_t)index >= curves_.size()) curves_.resize(index + 1);
+    Curve& c = curves_[index];
+    c.colored = true;
+    c.r = r; c.g = g; c.b = b;
+}
+
+void PlotWindow::setLabel(int index, const std::string& text)
+{
+    if (index < 0) throw std::invalid_argument("PlotWindow::setLabel: negative index");
+    if ((size_t)index >= curves_.size()) curves_.resize(index + 1);
+    curves_[index].label = text;
+}
+
 PlotWindow::Viewport PlotWindow::viewport() const
 {
     int w = 0, h = 0;
@@ -248,6 +264,8 @@ bool PlotWindow::processEvents()
     dt_ = lastTicksNS_ ? (now - lastTicksNS_) * 1e-9 : 0.0;
     lastTicksNS_ = now;
 
+    keys_.clear();
+
     const Viewport vp = viewport();
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -261,6 +279,9 @@ bool PlotWindow::processEvents()
 
         case SDL_EVENT_KEY_DOWN:
             if (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_Q) return false;
+            // по положению клавиши, чтобы не зависеть от раскладки
+            if (e.key.scancode >= SDL_SCANCODE_A && e.key.scancode <= SDL_SCANCODE_Z && !e.key.repeat)
+                keys_ += (char)('A' + (e.key.scancode - SDL_SCANCODE_A));
             if (e.key.key == SDLK_SPACE && !e.key.repeat) {
                 if (autoPoint_ >= 0) {
                     autoPoint_ = -1;
@@ -343,6 +364,7 @@ void PlotWindow::render()
         SDL_SetRenderClipRect(renderer_, nullptr);
 
         drawPoints(vp);
+        drawLabels(vp);
     }
 
     SDL_SetRenderDrawColor(renderer_, kInk.r, kInk.g, kInk.b, 255);
@@ -399,7 +421,8 @@ void PlotWindow::drawCurves(const Viewport& vp)
     for (size_t k = 0; k < curves_.size(); ++k) {
         const auto& X = curves_[k].X;
         const auto& Y = curves_[k].Y;
-        const Color c = kPalette[k % std::size(kPalette)];
+        const Color c = curves_[k].colored ? Color{curves_[k].r, curves_[k].g, curves_[k].b}
+                                           : kPalette[k % std::size(kPalette)];
         const float width = curves_[k].width;
         SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, 255);
 
@@ -419,6 +442,22 @@ void PlotWindow::drawCurves(const Viewport& vp)
             start = i + 1;
         }
     }
+}
+
+void PlotWindow::drawLabels(const Viewport& vp)
+{
+    constexpr float scale = 2;
+    float y = vp.top + 12;
+    SDL_SetRenderScale(renderer_, scale, scale);
+    for (size_t k = 0; k < curves_.size(); ++k) {
+        if (curves_[k].label.empty()) continue;
+        const Color c = curves_[k].colored ? Color{curves_[k].r, curves_[k].g, curves_[k].b}
+                                           : kPalette[k % std::size(kPalette)];
+        SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, 255);
+        SDL_RenderDebugText(renderer_, (vp.left + 12) / scale, y / scale, curves_[k].label.c_str());
+        y += 24;
+    }
+    SDL_SetRenderScale(renderer_, 1, 1);
 }
 
 void PlotWindow::drawPoints(const Viewport& vp)

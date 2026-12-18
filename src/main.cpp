@@ -5,7 +5,9 @@
 #include "chain/chain.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
+#include <string>
 #include <vector>
 
 void chainDemo(int N, double Mass, double Length);
@@ -14,6 +16,7 @@ void chainDemo3(int N, double Mass, double Length, double u, double k);
 void chainDemo4(int N, double Mass, double Length, int mode, double amplitude);
 void chainDemo5(int N, double Mass, double Length, double Bx, double By, double releaseTime);
 void chainDemo6(int N, double Mass, double Length, int width = 1000, int height = 600);
+void chainDemo7(int N, double Mass, double Length, int width = 1000, int height = 600);
 
 constexpr double maxFrameDt = 1.0/30;
 
@@ -29,7 +32,8 @@ int main()
 	constexpr int N = 400;
 
     //chainDemo(N, 1.0, 2.0);
-    chainDemo6(N, 1.0, 2.0, 1200, 800);
+    chainDemo7(200, 1.0, 2.0, 1200, 800);
+    //chainDemo6(N, 1.0, 2.0, 1200, 800);
     //chainDemo4(N, 1.0, 2.0, 1, 0.3);
     //chainDemo5(N, 1.0, 2.0, 1.6, 0.0, 1.0);
     //chainDemo2(N, 0.3, 2.0, 0.25, 5*std::numbers::pi);
@@ -306,6 +310,138 @@ void chainDemo6(int N, double Mass, double Length, int width, int height)
         }
 
         win.setCurve(0, chain.R[0].F, chain.R[1].F, 4.0f);
+        win.render();
+    }
+}
+
+double lengthError(const Chain& chain, double Length)
+{
+    const std::vector<double>& x = chain.R[0].F;
+    const std::vector<double>& y = chain.R[1].F;
+    double sum = 0;
+    for (size_t i = 0; i+1 < x.size(); i++)
+        sum += std::hypot(x[i+1]-x[i], y[i+1]-y[i]);
+    return sum - Length;
+}
+
+std::string lengthLabel(const char* name, double error)
+{
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%s dL = %8.1e m", name, error);
+    return buf;
+}
+
+// false, если расчёт развалился (в т.ч. NaN)
+bool alive(const Chain& chain, double Length)
+{
+    return std::abs(lengthError(chain, Length)) < Length;
+}
+
+// Два метода на одном движении опоры. E - МКЭ, D - конечные разности, T - оба.
+// Опору можно тащить мышью, пробел включает синус, R - начать заново.
+void chainDemo7(int N, double Mass, double Length, int width, int height)
+{
+    constexpr double K = 20;
+    constexpr int femSteps = 16;             // шагов МКЭ на кадр
+    const double maxReach = 0.98*Length;     // дальше нерастяжимую нить не растянуть
+
+    double A[3] = {0, 0, 0};
+    double B[3] = {1.2, 0.5, 0};
+
+    PlotWindow win("E - FEM   D - FD   T - both   R - restart   Space - sine", -0.5, 2.5, -1.5, 1.5, width, height);
+    win.addPoint({A[0], A[1]});
+    int Bp = win.addPoint({B[0], B[1]}, true);
+    win.setCurveColor(0, 138, 28, 28);
+    win.setCurveColor(1, 30, 100, 190);
+
+    auto start = [&](Method method)
+    {
+        Chain chain(Length, N, Mass, {.gamma = -2.8, .nu = 0.003, .method = method});
+        chain.SetCatenary(A, B);
+        return chain;
+    };
+    Chain fd = start(Method::FiniteDifference);
+    Chain fem = start(Method::FEM);
+
+    bool showFD = false, showFEM = true;
+    double v[2] = {0, 0};
+    double tau = 0;
+    bool driving = false;
+
+    while (win.processEvents())
+    {
+        if (win.keyPressed('E')) { showFEM = true;  showFD = false; }
+        if (win.keyPressed('D')) { showFEM = false; showFD = true; }
+        if (win.keyPressed('T')) { showFEM = true;  showFD = true; }
+        if (win.keyPressed('R'))
+        {
+            fd = start(Method::FiniteDifference);
+            fem = start(Method::FEM);
+            v[0] = v[1] = 0;
+        }
+
+        double dt = std::min(win.dt(), maxFrameDt);
+        if (dt > 0)
+        {
+            bool fdAlive = alive(fd, Length), femAlive = alive(fem, Length);
+            int fdPerFem = fdAlive ? (substeps(fd, dt) + femSteps-1) / femSteps : 1;
+            double sub = dt/(femSteps*fdPerFem);
+
+            bool sine = win.autoMotionActive();
+            if (sine && !driving) tau = 0;
+            driving = sine;
+
+            double a = win.autoAmplitude(), k = win.autoFrequency();
+            Point target = win.point(Bp);
+            double goal[2] = {target.x, target.y};
+
+            for (int i = 0; i < femSteps; i++)
+            {
+                double dBfem[3] = {0, 0, 0};
+                for (int j = 0; j < fdPerFem; j++)
+                {
+                    double next[2];
+                    if (sine)
+                    {
+                        next[0] = B[0] + a*(std::cos(k*(tau+sub)) - std::cos(k*tau));
+                        next[1] = B[1];
+                        tau += sub;
+                    }
+                    else
+                    {
+                        for (int c = 0; c < 2; c++)
+                        {
+                            double d = B[c]-goal[c];
+                            next[c] = goal[c] + (d + (v[c]+K*d)*sub)*std::exp(-K*sub);
+                            v[c] = (v[c] - K*(v[c]+K*d)*sub)*std::exp(-K*sub);
+                        }
+                    }
+
+                    double reach = std::hypot(next[0]-A[0], next[1]-A[1]);
+                    bool stopped = reach > maxReach;
+                    if (stopped)
+                        for (int c = 0; c < 2; c++)
+                            next[c] = A[c] + (next[c]-A[c])*maxReach/reach;
+
+                    double dB[3] = {next[0]-B[0], next[1]-B[1], 0};
+                    for (int c = 0; c < 2; c++)
+                    {
+                        if (sine || stopped) v[c] = dB[c]/sub;
+                        B[c] = next[c];
+                        dBfem[c] += dB[c];
+                    }
+                    if (fdAlive) fd.Update(dB, sub);
+                }
+                if (femAlive) fem.Update(dBfem, sub*fdPerFem);
+            }
+            if (sine) win.setPoint(Bp, {B[0], B[1]});
+        }
+
+        const std::vector<double> none;
+        win.setCurve(0, showFD ? fd.R[0].F : none, showFD ? fd.R[1].F : none, showFEM ? 10.0f : 4.0f);
+        win.setCurve(1, showFEM ? fem.R[0].F : none, showFEM ? fem.R[1].F : none, 4.0f);
+        win.setLabel(0, alive(fd, Length) ? lengthLabel("FD: ", lengthError(fd, Length)) : "FD:  diverged, press R");
+        win.setLabel(1, alive(fem, Length) ? lengthLabel("FEM:", lengthError(fem, Length)) : "FEM: diverged, press R");
         win.render();
     }
 }
